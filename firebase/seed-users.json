@@ -1,0 +1,14 @@
+[
+  {
+    "uid": "replace-master-uid",
+    "email": "owner@garage.local",
+    "full_name": "Garage Owner",
+    "role": "MASTER"
+  },
+  {
+    "uid": "replace-user-uid",
+    "email": "employee@garage.local",
+    "full_name": "Workshop Employee",
+    "role": "USER"
+  }
+]

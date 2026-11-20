@@ -1,0 +1,64 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "job_cards",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "assigned_mechanic_id", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "expenses",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "created_by", "order": "ASCENDING" },
+        { "fieldPath": "expense_date", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "jobCardVisits",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "job_card_id", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "jobCardSuggestions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "field", "order": "ASCENDING" },
+        { "fieldPath": "prefixes", "arrayConfig": "CONTAINS" }
+      ]
+    },
+    {
+      "collectionGroup": "jobCardSuggestions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "field", "order": "ASCENDING" },
+        { "fieldPath": "bigrams", "arrayConfig": "CONTAINS" }
+      ]
+    },
+    {
+      "collectionGroup": "jobCardSuggestions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "field", "order": "ASCENDING" },
+        { "fieldPath": "trigrams", "arrayConfig": "CONTAINS" }
+      ]
+    },
+    {
+      "collectionGroup": "jobCardSuggestionExclusions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "user_id", "order": "ASCENDING" },
+        { "fieldPath": "field", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

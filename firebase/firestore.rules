@@ -1,0 +1,78 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isMaster() {
+      return isSignedIn() && userRole() == "MASTER";
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /users/{userId} {
+      allow read, write: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow read, write: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow read, write: if false;
+    }
+
+    match /passwordResetCooldowns/{cooldownId} {
+      allow read, write: if false;
+    }
+
+    match /userAdminState/{userId} {
+      allow read, write: if false;
+    }
+
+    match /operations/{documentId} {
+      allow read, write: if false;
+    }
+
+    match /job_cards/{docId} {
+      allow read: if isMaster() || isOwner(resource.data.assigned_mechanic_id);
+      allow create: if isMaster() || isOwner(request.resource.data.assigned_mechanic_id);
+      allow update: if isMaster() ||
+        (isOwner(resource.data.assigned_mechanic_id) &&
+         isOwner(request.resource.data.assigned_mechanic_id));
+      allow delete: if isMaster();
+    }
+
+    match /expenses/{docId} {
+      allow read: if isMaster() || isOwner(resource.data.created_by);
+      allow create: if isMaster() || isOwner(request.resource.data.created_by);
+      allow update: if isMaster() ||
+        (isOwner(resource.data.created_by) && isOwner(request.resource.data.created_by));
+      allow delete: if isMaster() || isOwner(resource.data.created_by);
+    }
+
+    match /revenues/{docId} {
+      allow read, write: if isMaster();
+    }
+
+    match /payments/{docId} {
+      allow read, write: if isMaster();
+    }
+
+    match /notifications/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isMaster();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
