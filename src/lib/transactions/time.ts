@@ -61,3 +61,20 @@ export function istTimeFromIso(expenseDate: string) {
   const minute = parts.find((part) => part.type === "minute")?.value ?? "";
   return hour && minute ? `${hour}:${minute}` : "";
 }
+
+export function resolveTransactionTime(
+  transactionTime: unknown,
+  expenseDate: string,
+  createdAt?: string,
+) {
+  const isValidTime = (value: unknown): value is string =>
+    typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+  const storedTime = isValidTime(transactionTime) ? transactionTime : "";
+
+  if ((!storedTime || storedTime === "09:00") && createdAt) {
+    const loggedTime = istTimeFromIso(createdAt);
+    if (loggedTime) return loggedTime;
+  }
+
+  return storedTime || istTimeFromIso(expenseDate) || indiaTimeInputValue();
+}

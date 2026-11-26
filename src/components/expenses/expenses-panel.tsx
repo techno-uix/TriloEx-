@@ -8,7 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Filter, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
-import { EXPENSE_CATEGORY_GROUPS, EXPENSE_TYPES, INCOME_TYPES, formatCategory, hasValidMoneyPrecision, isValidTransactionDate, normalizeVehicleRegistration, stripHtml } from "@/lib/transaction-config";
+import { EXPENSE_CATEGORY_GROUPS, EXPENSE_TYPES, INCOME_TYPES, formatCategory, hasValidMoneyPrecision, isValidCustomerName, isValidTransactionDate, normalizeVehicleRegistration, stripHtml } from "@/lib/transaction-config";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -48,7 +48,7 @@ const expenseFormSchema = z.object({
   description: z.string().transform(stripHtml).pipe(z.string().min(3).max(200)),
   amount: z.number().gt(0).max(1_000_000).refine(hasValidMoneyPrecision, "Maximum 2 decimal places."),
   expense_date: z.string().refine(isValidTransactionDate, "Date cannot be in the future."),
-  transaction_time: z.string().optional().default(indiaTimeInputValue()),
+  transaction_time: z.string().optional(),
   payment_method: z.enum(["CASH", "UPI", "CARD", "BANK_TRANSFER"]).optional().default("CASH"),
   vendor_name: z.string().trim().max(100).optional().default(""),
 }).superRefine((value, context) => {
@@ -66,11 +66,11 @@ const expenseFormSchema = z.object({
 
 const incomeFormSchema = z.object({
   income_type: z.enum(INCOME_TYPES),
-  customer: z.string().trim().min(2).max(80).regex(/^[A-Za-z .'-]+$/, "Use letters, spaces, periods, apostrophes, or hyphens only."),
+  customer: z.string().trim().min(2).max(80).refine(isValidCustomerName, "Use letters, spaces, periods, apostrophes, or hyphens only."),
   description: z.string().transform(stripHtml).pipe(z.string().min(3).max(200)),
   amount: z.number().gt(0).max(1_000_000).refine(hasValidMoneyPrecision, "Maximum 2 decimal places."),
   expense_date: z.string().refine(isValidTransactionDate, "Date cannot be in the future."),
-  transaction_time: z.string().optional().default(indiaTimeInputValue()),
+  transaction_time: z.string().optional(),
   payment_method: z.enum(["CASH", "UPI", "CARD", "BANK_TRANSFER"]).optional().default("CASH"),
   reference: z.string().trim().max(30).refine((value) => !value || /^[A-Za-z0-9-]{3,30}$/.test(value), "Use 3–30 letters, numbers, or hyphens."),
   vehicle_number: z.string(),
@@ -187,6 +187,7 @@ export function ExpensesPanel({
   initialData,
   role,
   permissions,
+  initialLoadError = "",
   initialSearch = "",
   initialTab = "transactions",
   initialHasMore = false,
@@ -195,6 +196,7 @@ export function ExpensesPanel({
   initialData: ExpenseRow[];
   role: "MASTER" | "USER";
   permissions: UserPermissions;
+  initialLoadError?: string;
   initialSearch?: string;
   initialTab?: "transactions" | "stats" | "more";
   initialHasMore?: boolean;
@@ -206,8 +208,9 @@ export function ExpensesPanel({
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [nextCursor, setNextCursor] = useState(initialCursor);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [loadingData, setLoadingData] = useState(initialData.length === 0);
-  const [loadError, setLoadError] = useState("");
+  const [loadingData, setLoadingData] = useState(false);
+  const [loadError, setLoadError] = useState(initialLoadError);
+  const [balanceError, setBalanceError] = useState("");
   const [balance, setBalance] = useState<{ opening: number; closing: number } | null>(null);
   const [mobileTab, setMobileTab] = useState<"transactions" | "stats" | "more">(initialTab);
   const [mobileView, setMobileView] = useState<"daily" | "calendar" | "monthly" | "summary">("daily");
@@ -286,7 +289,7 @@ export function ExpensesPanel({
     setRows(initialData);
     setHasMore(initialHasMore);
     setNextCursor(initialCursor);
-    setLoadError("");
+    setLoadError(initialLoadError);
     setLoadingData(false);
   }
 
@@ -466,6 +469,7 @@ export function ExpensesPanel({
       setHasMore(payload.hasMore ?? false);
       setNextCursor(payload.nextCursor ?? null);
       setBalance(payload.balance ?? null);
+      setBalanceError("");
       setLoadError("");
       setLoadingData(false);
     } catch (error) {
@@ -475,13 +479,42 @@ export function ExpensesPanel({
     }
   }, [periodBounds.start, periodBounds.end]);
 
+  const refreshBalance = useCallback(async () => {
+    const params = new URLSearchParams({
+      balanceOnly: "1",
+      start: periodBounds.start,
+      end: periodBounds.end,
+    });
+    const response = await fetch(`/api/transactions?${params.toString()}`, { cache: "no-store" });
+    const payload = await response.json() as {
+      balance?: { opening: number; closing: number };
+      error?: string;
+    };
+    if (!response.ok) throw new Error(payload.error || "Could not load transaction balances.");
+    setBalance(payload.balance ?? null);
+    setBalanceError("");
+  }, [periodBounds.start, periodBounds.end]);
+
+  const initialPeriodLoaded = useRef(false);
   useEffect(() => {
     if (!periodReady) return;
+    if (!initialPeriodLoaded.current) {
+      initialPeriodLoaded.current = true;
+      if (initialData.length && !initialLoadError) {
+        const timer = window.setTimeout(() => {
+          void refreshBalance().catch((error: unknown) => {
+            setBalanceError(error instanceof Error ? error.message : "Could not load transaction balances.");
+          });
+        }, 0);
+        return () => window.clearTimeout(timer);
+      }
+      return;
+    }
     const timer = window.setTimeout(() => {
       void refreshRows().catch(() => undefined);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [periodReady, refreshRows]);
+  }, [initialData.length, initialLoadError, periodReady, refreshBalance, refreshRows]);
 
   async function loadOlderTransactions() {
     if (!hasMore || !nextCursor || loadingMore) return;
@@ -584,6 +617,7 @@ export function ExpensesPanel({
     }
     if (saving) return;
     setSaving(true);
+    const transactionTime = indiaTimeInputValue();
     try {
       let payload: Record<string, string | number>;
       if (quickType === "EXPENSE") {
@@ -599,7 +633,7 @@ export function ExpensesPanel({
           description: quickDescription.trim(),
           amount,
           expense_date: quickDate,
-          transaction_time: indiaTimeInputValue(),
+          transaction_time: transactionTime,
           payment_method: "CASH",
           vendor_name: "",
         };
@@ -638,7 +672,7 @@ export function ExpensesPanel({
           description: quickDescription.trim(),
           amount,
           expense_date: quickDate,
-          transaction_time: indiaTimeInputValue(),
+          transaction_time: transactionTime,
           payment_method: "CASH",
           reference: "",
           vehicle_number: quickVehicle,
@@ -648,7 +682,7 @@ export function ExpensesPanel({
           setQuickErrors(Object.fromEntries(validIncome.error.issues.map((issue) => [String(issue.path[0]), issue.message])));
           return;
         }
-        payload = validIncome.data;
+        payload = { type: "INCOME", ...validIncome.data };
       }
       const response = await fetch("/api/transactions", {
         method: "POST",
@@ -662,7 +696,7 @@ export function ExpensesPanel({
         upsertLocalTransaction({
           id: result.id,
           type: isIncome ? "INCOME" : "EXPENSE",
-          expense_date: istDateTimeIso(quickDate, indiaTimeInputValue()),
+          expense_date: istDateTimeIso(quickDate, transactionTime),
           category: quickCategory,
           expense_type: isIncome ? undefined : EXPENSE_TYPES.find((type) =>
             (EXPENSE_CATEGORY_GROUPS[type] as readonly string[]).includes(quickCategory),
@@ -670,7 +704,7 @@ export function ExpensesPanel({
           description: quickDescription.trim(),
           amount,
           payment_method: "CASH",
-          transaction_time: indiaTimeInputValue(),
+          transaction_time: transactionTime,
           customer: isIncome ? quickCustomer.trim() || "Workshop customer" : undefined,
           vehicle_number: quickVehicle ? normalizeVehicleRegistration(quickVehicle) : undefined,
         });
@@ -832,6 +866,7 @@ export function ExpensesPanel({
   async function submitExpense(values: ExpenseForm) {
     if (saving) return;
     setSaving(true);
+    const transactionTime = values.transaction_time || indiaTimeInputValue();
     try {
       if (editingId) {
         const response = await fetch(`/api/transactions/${encodeURIComponent(editingId)}`, {
@@ -845,7 +880,7 @@ export function ExpensesPanel({
             description: values.description,
             amount: values.amount,
             expense_date: values.expense_date,
-            transaction_time: values.transaction_time || "09:00",
+            transaction_time: transactionTime,
             payment_method: values.payment_method || "CASH",
             vendor_name: values.vendor_name ?? "",
           }),
@@ -861,8 +896,8 @@ export function ExpensesPanel({
           vehicle_number: values.vehicle_number ? normalizeVehicleRegistration(values.vehicle_number) : undefined,
           description: values.description,
           amount: values.amount,
-          expense_date: istDateTimeIso(values.expense_date, values.transaction_time || indiaTimeInputValue()),
-          transaction_time: values.transaction_time || "09:00",
+          expense_date: istDateTimeIso(values.expense_date, transactionTime),
+          transaction_time: transactionTime,
           payment_method: values.payment_method || "CASH",
           vendor_name: values.vendor_name ?? "",
         });
@@ -875,6 +910,7 @@ export function ExpensesPanel({
         if (bill) throw new Error("Bills cannot be queued offline. Reconnect and try again.");
         await queueOfflineExpense({
           ...values,
+          transaction_time: transactionTime,
           vehicle_number: values.vehicle_number ? normalizeVehicleRegistration(values.vehicle_number) : "",
         });
         toast.success("Expense saved offline and will sync when online.");
@@ -895,8 +931,10 @@ export function ExpensesPanel({
       }
       const body = new FormData();
       for (const [key, value] of Object.entries(values)) {
+        if (value === undefined) continue;
         body.set(key, typeof value === "number" ? String(value) : value);
       }
+      body.set("transaction_time", transactionTime);
       body.set("vehicle_number", values.vehicle_number ? normalizeVehicleRegistration(values.vehicle_number) : "");
       if (bill) body.set("bill", bill);
       const response = await fetch("/api/transactions", { method: "POST", body });
@@ -916,8 +954,8 @@ export function ExpensesPanel({
         vehicle_number: values.vehicle_number ? normalizeVehicleRegistration(values.vehicle_number) : undefined,
         description: values.description,
         amount: values.amount,
-        expense_date: istDateTimeIso(values.expense_date, values.transaction_time || indiaTimeInputValue()),
-        transaction_time: values.transaction_time || "09:00",
+        expense_date: istDateTimeIso(values.expense_date, transactionTime),
+        transaction_time: transactionTime,
         payment_method: values.payment_method || "CASH",
         vendor_name: values.vendor_name ?? "",
       });
@@ -945,6 +983,7 @@ export function ExpensesPanel({
   async function submitIncome(values: IncomeForm) {
     if (saving) return;
     setSaving(true);
+    const transactionTime = values.transaction_time || indiaTimeInputValue();
     try {
       const response = await fetch(editingId ? `/api/transactions/${encodeURIComponent(editingId)}` : "/api/transactions", {
         method: editingId ? "PUT" : "POST",
@@ -953,7 +992,7 @@ export function ExpensesPanel({
           type: "INCOME",
           ...(editingId ? { category: values.income_type } : {}),
           ...values,
-          transaction_time: values.transaction_time || "09:00",
+          transaction_time: transactionTime,
           payment_method: values.payment_method || "CASH",
           vehicle_number: values.vehicle_number ? normalizeVehicleRegistration(values.vehicle_number) : "",
         }),
@@ -974,8 +1013,8 @@ export function ExpensesPanel({
         category: values.income_type,
         description: values.description,
         amount: values.amount,
-        expense_date: istDateTimeIso(values.expense_date, values.transaction_time || indiaTimeInputValue()),
-        transaction_time: values.transaction_time || "09:00",
+        expense_date: istDateTimeIso(values.expense_date, transactionTime),
+        transaction_time: transactionTime,
         payment_method: values.payment_method || "CASH",
         customer: values.customer,
         reference: values.reference,
@@ -1241,6 +1280,7 @@ export function ExpensesPanel({
         }}
         actions={toolbarActions}
       />
+      {balanceError ? <p role="alert" className="text-sm text-orange-600 dark:text-orange-400">{balanceError}</p> : null}
       <SummaryStrip rows={periodViewRows} opening={balance?.opening} closing={balance?.closing} />
       {loadError && rows.length === 0 ? <section role="alert" className="glass-strong flex flex-col items-center gap-3 rounded-2xl p-8 text-center">
         <div><h2 className="font-semibold">Transactions could not be loaded</h2><p className="mt-1 text-sm text-app-muted">{loadError}</p></div>

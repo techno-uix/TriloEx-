@@ -8,7 +8,7 @@ import {
 } from "@/lib/search/global-search";
 import { normalizeVehicleRegistration } from "@/lib/transaction-config";
 import { normalizeVehicleNumber } from "@/lib/vehicle-number";
-import { istTimeFromIso, indiaTimeInputValue } from "@/lib/transactions/time";
+import { resolveTransactionTime } from "@/lib/transactions/time";
 
 export async function GET(request: Request) {
   const profile = await getCurrentUserProfile();
@@ -83,9 +83,11 @@ export async function GET(request: Request) {
       vehicle: normalizeVehicleRegistration(String(row.vehicle_number ?? "")),
       vendor: String(row.vendor_name ?? ""),
       paymentMethod: String(row.payment_method ?? "CASH"),
-      transactionTime: typeof row.transaction_time === "string"
-        ? row.transaction_time
-        : istTimeFromIso(String(row.expense_date ?? "")) || indiaTimeInputValue(),
+      transactionTime: resolveTransactionTime(
+        row.transaction_time,
+        String(row.expense_date ?? ""),
+        typeof row.created_at === "string" ? row.created_at : undefined,
+      ),
       reference: String(row.reference ?? ""),
       notes: String(row.notes ?? ""),
       href: `/expenses?transaction=${encodeURIComponent(row.id)}`,

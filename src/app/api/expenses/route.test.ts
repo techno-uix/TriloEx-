@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getCurrentUserProfile: vi.fn(),
   getFirebaseAdminDb: vi.fn(),
   getFirebaseAdminStorageBucket: vi.fn(),
   runRateLimitedWrite: vi.fn(),
+  getTransactionBalance: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -18,6 +19,10 @@ vi.mock("@/lib/firebase/admin", () => ({
 
 vi.mock("@/lib/write-rate-limit", () => ({
   runRateLimitedWrite: mocks.runRateLimitedWrite,
+}));
+
+vi.mock("@/lib/transactions/balance", () => ({
+  getTransactionBalance: mocks.getTransactionBalance,
 }));
 
 import { GET, POST } from "@/app/api/expenses/route";
@@ -40,6 +45,10 @@ function jsonRequest(body: unknown) {
 }
 
 describe("transaction write validation", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getCurrentUserProfile.mockResolvedValue({
@@ -78,6 +87,43 @@ describe("transaction write validation", () => {
     );
   });
 
+  it("accepts a payer name written in Malayalam", async () => {
+    const response = await POST(jsonRequest({
+      type: "INCOME",
+      income_type: "Other income",
+      customer: "അനന്തു",
+      description: "Other income received",
+      amount: 125,
+      expense_date: "2026-11-05",
+    }));
+
+    expect(response.status).toBe(201);
+  });
+
+  it("uses the current IST time when a transaction time is omitted", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-19T04:30:45.000Z"));
+    let written: Record<string, unknown> | undefined;
+    mocks.runRateLimitedWrite.mockImplementation(async (_uid, _scope, write) => {
+      await write({
+        create: (_reference: unknown, data: Record<string, unknown>) => {
+          written = data;
+        },
+        set: vi.fn(),
+      });
+      return { allowed: true, value: "transaction-1" };
+    });
+
+    const response = await POST(jsonRequest(validExpense));
+
+    expect(response.status).toBe(201);
+    expect(written).toMatchObject({
+      transaction_time: "10:00",
+      expense_date: "2026-11-05T04:30:00.000Z",
+      created_at: "2026-11-19T04:30:45.000Z",
+    });
+  });
+
   it("returns 429 when the atomic write limit is reached", async () => {
     mocks.runRateLimitedWrite.mockResolvedValue({ allowed: false });
 
@@ -104,6 +150,8 @@ describe("transaction write validation", () => {
             created_by: "another-user",
             type: "INCOME",
             expense_date: "2026-11-05",
+            transaction_time: "09:00",
+            created_at: "2026-11-05T04:30:00.000Z",
             category: "Labour",
             description: "Service payment",
             amount: 125,
@@ -121,6 +169,7 @@ describe("transaction write validation", () => {
           }),
         }],
       });
+
     const query = {
       select: vi.fn(),
       orderBy: vi.fn(),
@@ -148,7 +197,48 @@ describe("transaction write validation", () => {
     expect(payload.data).toHaveLength(2);
     expect(payload.data[0].id).toBe("own-transaction");
     expect(payload.data[0].created_by).toBe("another-user");
+    expect(payload.data[0].transaction_time).toBe("10:00");
     expect(payload.data[1].deletedAt).toBe("2026-11-06T09:00:00.000Z");
+  });
+
+  it("serves balance requests without re-reading the transaction page", async () => {
+    mocks.getTransactionBalance.mockResolvedValue({
+      opening: 100,
+      income: 50,
+      expense: 25,
+      closing: 125,
+    });
+
+    const response = await GET(new Request(
+      "http://localhost/api/transactions?balanceOnly=1&start=2026-11-01&end=2026-11-30",
+    ));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      balance: { opening: 100, income: 50, expense: 25, closing: 125 },
+    });
+    expect(mocks.getFirebaseAdminDb).not.toHaveBeenCalled();
+  });
+
+  it("returns a non-retrying service response for Firestore quota exhaustion", async () => {
+    const query = {
+      select: vi.fn(),
+      orderBy: vi.fn(),
+      startAfter: vi.fn(),
+      limit: vi.fn(),
+      get: vi.fn().mockRejectedValue({ code: 8, message: "Quota exceeded." }),
+    };
+    query.select.mockReturnValue(query);
+    query.orderBy.mockReturnValue(query);
+    query.startAfter.mockReturnValue(query);
+    query.limit.mockReturnValue(query);
+    mocks.getFirebaseAdminDb.mockReturnValue({ collection: vi.fn(() => query) });
+
+    const response = await GET(new Request("http://localhost/api/transactions"));
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("X-Firestore-Quota")).toBe("exhausted");
+    expect(query.get).toHaveBeenCalledTimes(1);
   });
 
   it("rejects expense categories that do not belong to their type with 400", async () => {

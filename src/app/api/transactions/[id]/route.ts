@@ -4,10 +4,10 @@ import { z } from "zod";
 import { FieldValue } from "firebase-admin/firestore";
 import { getCurrentUserProfile } from "@/lib/auth";
 import { getFirebaseAdminDb } from "@/lib/firebase/admin";
-import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_GROUPS, EXPENSE_TYPES, INCOME_TYPES, hasValidMoneyPrecision, isValidTransactionDate, normalizeVehicleRegistration, stripHtml } from "@/lib/transaction-config";
+import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_GROUPS, EXPENSE_TYPES, INCOME_TYPES, hasValidMoneyPrecision, isValidCustomerName, isValidTransactionDate, normalizeVehicleRegistration, stripHtml } from "@/lib/transaction-config";
 import { normalizeVehicleNumber } from "@/lib/vehicle-number";
 import { allowWrite } from "@/lib/write-rate-limit";
-import { indiaTimeInputValue, istDateTimeIso, istTimeFromIso } from "@/lib/transactions/time";
+import { istDateTimeIso, resolveTransactionTime } from "@/lib/transactions/time";
 
 export async function GET(
   _request: Request,
@@ -34,9 +34,11 @@ export async function GET(
     id: snapshot.id,
     type: row.type === "INCOME" ? "INCOME" : "EXPENSE",
     expense_date: String(row.expense_date ?? ""),
-    transaction_time: typeof row.transaction_time === "string"
-      ? row.transaction_time
-      : istTimeFromIso(String(row.expense_date ?? "")) || indiaTimeInputValue(),
+    transaction_time: resolveTransactionTime(
+      row.transaction_time,
+      String(row.expense_date ?? ""),
+      typeof row.created_at === "string" ? row.created_at : undefined,
+    ),
     category: String(row.category ?? ""),
     expense_type: typeof row.expense_type === "string" ? row.expense_type : undefined,
     description: String(row.description ?? ""),
@@ -134,7 +136,7 @@ export async function PUT(
       }
     } else {
       if (!row.customer || row.customer.trim().length < 2 ||
-        !/^[A-Za-z .'-]+$/.test(row.customer.trim())) {
+        !isValidCustomerName(row.customer.trim())) {
         return NextResponse.json({ error: "Enter a valid customer or payer name.", fields: { customer: "Use 2–80 letters, spaces, periods, apostrophes, or hyphens." } }, { status: 422 });
       }
       if (row.category === "Service payment" && !vehicle) {

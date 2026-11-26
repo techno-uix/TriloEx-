@@ -99,6 +99,11 @@ All API handlers are under `src/app/api`.
   Supported payment methods: CASH, UPI, CARD, BANK_TRANSFER.
 - `src/components/expenses/expenses-panel.tsx` provides entry, search and
   category filtering.
+- The home and expenses pages provide the initial transaction page; the client
+  does not immediately fetch that page a second time. Period-balance reads are
+  cached for 60 seconds, and `balanceOnly=1` avoids re-reading transaction
+  rows. Firestore quota exhaustion is reported as a service-unavailable error
+  and is not automatically retried.
 - Offline entries are stored in browser IndexedDB (`gw-offline`, object store
   `expenseQueue`) and POSTed to `/api/expenses` when connectivity returns.
   The server supplies the user identity when syncing. This is a basic queue,

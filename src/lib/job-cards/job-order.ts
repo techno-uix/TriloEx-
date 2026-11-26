@@ -1,4 +1,5 @@
 import type { JobStatus } from "@/lib/types";
+import { indiaTimeInputValue } from "@/lib/transactions/time";
 
 export type JobCardTotalLine = {
   amount: number;
@@ -133,7 +134,7 @@ export function buildJobPayment({
     description: `Job #${jobNumber} - ${customer}`,
     amount,
     expense_date: date,
-    transaction_time: "09:00",
+    transaction_time: indiaTimeInputValue(),
     payment_method: "CASH" as const,
     vehicle_number: vehicleNumber ?? "",
   };

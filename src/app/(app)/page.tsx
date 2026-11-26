@@ -1,7 +1,7 @@
 import { ExpensesPanel } from "@/components/expenses/expenses-panel";
 import { requireUser } from "@/lib/auth";
 import { getFirebaseAdminDb } from "@/lib/firebase/admin";
-import { getWithIndexFallback } from "@/lib/firebase/query-with-index-fallback";
+import { isFirestoreQuotaError } from "@/lib/firebase/errors";
 import { normalizeVehicleRegistration } from "@/lib/transaction-config";
 
 export default async function HomePage() {
@@ -25,11 +25,19 @@ export default async function HomePage() {
         "deletedAt",
         "deleted_at",
     );
-  const snapshot = await getWithIndexFallback(
-    allTransactionsQuery.orderBy("expense_date", "desc").limit(501),
-    allTransactionsQuery,
-  );
-  const initialData = snapshot.docs
+  const { snapshot, initialLoadError } = await allTransactionsQuery
+    .orderBy("expense_date", "desc")
+    .limit(501)
+    .get()
+    .then((snapshot) => ({ snapshot, initialLoadError: "" }))
+    .catch((error: unknown) => {
+      if (!isFirestoreQuotaError(error)) throw error;
+      return {
+        snapshot: undefined,
+        initialLoadError: "The database quota is temporarily exhausted. Please try again later.",
+      };
+    });
+  const initialData = (snapshot?.docs ?? [])
     .map((document) => {
       const row = document.data();
       return {
@@ -63,7 +71,8 @@ export default async function HomePage() {
       initialData={initialData}
       role={user.role}
       permissions={user.permissions}
-      initialHasMore={snapshot.docs.length > 500}
+      initialLoadError={initialLoadError}
+      initialHasMore={(snapshot?.docs.length ?? 0) > 500}
       initialCursor={lastTransaction ? {
         date: String(lastTransaction.expense_date ?? ""),
         id: lastTransaction.id,

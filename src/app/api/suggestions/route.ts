@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
 import { getFirebaseAdminDb } from "@/lib/firebase/admin";
-import { getWithIndexFallback } from "@/lib/firebase/query-with-index-fallback";
 import { can } from "@/lib/permissions";
 import { normalizeVehicleRegistration } from "@/lib/transaction-config";
 import {
@@ -126,10 +125,7 @@ export async function GET(request: Request) {
     const expenses = getFirebaseAdminDb().collection("expenses");
     const allTransactionsQuery = expenses
       .select("expense_date", "vehicle_number", "customer", "deletedAt", "deleted_at");
-    const snapshot = await getWithIndexFallback(
-      allTransactionsQuery.orderBy("expense_date", "desc").limit(500),
-      allTransactionsQuery,
-    );
+    const snapshot = await allTransactionsQuery.orderBy("expense_date", "desc").limit(500).get();
     const documents = snapshot.docs.sort((left, right) =>
       String(right.data().expense_date ?? "").localeCompare(String(left.data().expense_date ?? "")),
     ).slice(0, 500);

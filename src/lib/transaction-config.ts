@@ -68,6 +68,10 @@ export function stripHtml(value: string) {
   return value.replace(/<[^>]*>/g, "").trim();
 }
 
+export function isValidCustomerName(value: string) {
+  return /^[\p{L}\p{M} .'-]+$/u.test(value);
+}
+
 export function isValidTransactionDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);

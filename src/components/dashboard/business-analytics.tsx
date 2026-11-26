@@ -42,7 +42,11 @@ import {
 import { toast } from "sonner";
 import { EXPENSE_CATEGORY_GROUPS, INCOME_TYPES } from "@/lib/transaction-config";
 import { formatHumanDate, money } from "@/lib/utils";
-import { formatIstTime, indiaTimeInputValue, istTimeFromIso } from "@/lib/transactions/time";
+import {
+  formatIstTime,
+  indiaTimeInputValue,
+  resolveTransactionTime,
+} from "@/lib/transactions/time";
 
 type Transaction = {
   id: string;
@@ -99,8 +103,7 @@ function normalizeRow(row: Transaction): Transaction {
   return {
     ...row,
     expense_date: String(row.expense_date).slice(0, 10),
-    transaction_time:
-      row.transaction_time || istTimeFromIso(row.expense_date) || indiaTimeInputValue(),
+    transaction_time: resolveTransactionTime(row.transaction_time, row.expense_date),
     amount: Number(row.amount),
   };
 }
@@ -400,7 +403,7 @@ export function BusinessAnalytics({ initialData }: { initialData: Transaction[] 
     setForm({
       type: row.type,
       expense_date: row.expense_date,
-      transaction_time: row.transaction_time ?? "09:00",
+      transaction_time: resolveTransactionTime(row.transaction_time, row.expense_date),
       category: row.category,
       expense_type: row.expense_type || (row.type === "EXPENSE" ? expenseGroup(row.category) : ""),
       description: row.description,
@@ -618,11 +621,12 @@ export function BusinessAnalytics({ initialData }: { initialData: Transaction[] 
         const amount = Number(value("amount"));
         const expense_type = value("expense_type", "expense type").trim() || (type === "EXPENSE" ? expenseGroup(category) : undefined);
         if (!Number.isFinite(amount) || amount <= 0) throw new Error(`Invalid amount on CSV row ${rowIndex + 2}.`);
+        const expenseDate = value("date", "expense_date").slice(0, 10) || today;
         return {
           id: `import-${Date.now()}-${rowIndex}`,
           type,
-          expense_date: value("date", "expense_date").slice(0, 10) || today,
-          transaction_time: value("time", "transaction_time") || "09:00",
+          expense_date: expenseDate,
+          transaction_time: value("time", "transaction_time") || indiaTimeInputValue(),
           description: value("description").trim() || "Imported transaction",
           category,
           expense_type,
@@ -901,7 +905,7 @@ export function BusinessAnalytics({ initialData }: { initialData: Transaction[] 
               {form.type === "INCOME" ? INCOME_TYPES.map((category) => <option key={category}>{category}</option>) : expenseGroups.map((item) => <option key={item.category} value={item.category}>{item.category} · {item.group}</option>)}
             </select></label>
             <label className="grid gap-1.5 text-xs font-medium text-app-muted">Date<input required type="date" max={today} value={form.expense_date} onChange={(event) => setField("expense_date", event.target.value)} className="glass h-10 rounded-lg px-3 text-sm text-app-fg" /></label>
-            <label className="grid gap-1.5 text-xs font-medium text-app-muted">Time<input required type="time" value={form.transaction_time ?? "09:00"} onChange={(event) => setField("transaction_time", event.target.value)} className="glass h-10 rounded-lg px-3 text-sm text-app-fg" /></label>
+            <label className="grid gap-1.5 text-xs font-medium text-app-muted">Time<input required type="time" value={form.transaction_time ?? indiaTimeInputValue()} onChange={(event) => setField("transaction_time", event.target.value)} className="glass h-10 rounded-lg px-3 text-sm text-app-fg" /></label>
             <label className="grid gap-1.5 text-xs font-medium text-app-muted sm:col-span-2">Description<input required minLength={3} maxLength={200} value={form.description} onChange={(event) => setField("description", event.target.value)} placeholder="e.g. Engine service and filter replacement" className="glass h-10 rounded-lg px-3 text-sm text-app-fg" /></label>
             <label className="grid gap-1.5 text-xs font-medium text-app-muted">Amount (₹)<input required type="number" min="0.01" max="1000000" step="0.01" value={form.amount || ""} onChange={(event) => setField("amount", Number(event.target.value))} placeholder="0.00" className="glass h-10 rounded-lg px-3 text-sm text-app-fg" /></label>
             <label className="grid gap-1.5 text-xs font-medium text-app-muted">Payment method<select value={form.payment_method} onChange={(event) => setField("payment_method", event.target.value)} className="glass h-10 rounded-lg px-3 text-sm text-app-fg">{paymentMethods.map((method) => <option key={method} value={method}>{method.replace("_", " ")}</option>)}</select></label>

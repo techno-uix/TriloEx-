@@ -44,8 +44,14 @@ function Invoke-Native {
         [switch]$Quiet
     )
 
-    $output = & $Executable @Arguments 2>&1
-    $exitCode = $LASTEXITCODE
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $output = & $Executable @Arguments 2>&1
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
     if (-not $Quiet) {
         foreach ($line in $output) {
             Write-Host "$line"
@@ -68,10 +74,16 @@ function Invoke-VercelDeploy {
 
     $stderrPath = [System.IO.Path]::GetTempFileName()
     try {
-        $stdout = @(
-            & $script:VercelExecutable @($script:VercelPrefix + $Arguments) 2> $stderrPath
-        )
-        $exitCode = $LASTEXITCODE
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = "Continue"
+            $stdout = @(
+                & $script:VercelExecutable @($script:VercelPrefix + $Arguments) 2> $stderrPath
+            )
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
         $stderr = Get-Content -LiteralPath $stderrPath -ErrorAction SilentlyContinue
 
         foreach ($line in $stderr) {
@@ -82,8 +94,23 @@ function Invoke-VercelDeploy {
             throw "Vercel deployment failed with exit code ${exitCode}."
         }
 
-        $deploymentUrl = ($stdout | ForEach-Object { "$_".Trim() } |
-            Where-Object { $_ } | Select-Object -Last 1)
+        $deploymentOutput = @(@($stdout) + @($stderr) |
+            ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+        $deploymentUrl = $null
+        foreach ($line in $deploymentOutput) {
+            if ($line -match '^\s*Production\s+(https://\S+)') {
+                $deploymentUrl = $Matches[1]
+                break
+            }
+        }
+        if (-not $deploymentUrl) {
+            foreach ($line in $deploymentOutput) {
+                if ($line -match '(https://\S+)') {
+                    $deploymentUrl = $Matches[1]
+                    break
+                }
+            }
+        }
         $parsedUrl = $null
         if (-not [System.Uri]::TryCreate(
             $deploymentUrl,

@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { FieldPath, FieldValue } from "firebase-admin/firestore";
+import { FieldPath, FieldValue, type QuerySnapshot } from "firebase-admin/firestore";
 import { getCurrentUserProfile } from "@/lib/auth";
 import { getFirebaseAdminDb, getFirebaseAdminStorageBucket } from "@/lib/firebase/admin";
-import { getWithIndexFallback } from "@/lib/firebase/query-with-index-fallback";
+import { isFirestoreQuotaError } from "@/lib/firebase/errors";
 import { can } from "@/lib/permissions";
 import {
   EXPENSE_CATEGORY_GROUPS,
   EXPENSE_TYPES,
   INCOME_TYPES,
+  isValidCustomerName,
   hasValidMoneyPrecision,
   isValidTransactionDate,
   normalizeVehicleRegistration,
@@ -17,8 +18,12 @@ import {
 } from "@/lib/transaction-config";
 import { normalizeVehicleNumber } from "@/lib/vehicle-number";
 import { runRateLimitedWrite } from "@/lib/write-rate-limit";
-import { calculateOpeningAndClosingBalance } from "@/lib/transactions/period";
-import { indiaTimeInputValue, istDateTimeIso, istTimeFromIso } from "@/lib/transactions/time";
+import { getTransactionBalance } from "@/lib/transactions/balance";
+import {
+  istDateTimeIso,
+  istTimeFromIso,
+  resolveTransactionTime,
+} from "@/lib/transactions/time";
 
 type ExpenseRow = {
   id: string;
@@ -47,7 +52,7 @@ const amountSchema = z.coerce
 const dateSchema = z.string().refine(isValidTransactionDate, {
   message: "Enter a valid date that is not in the future.",
 });
-const timeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional().default(indiaTimeInputValue());
+const timeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional();
 const paymentMethodSchema = z.enum(["CASH", "UPI", "CARD", "BANK_TRANSFER"]).optional().default("CASH");
 const descriptionSchema = z
   .string()
@@ -73,7 +78,7 @@ const expenseSchema = z.object({
 const incomeSchema = z.object({
   type: z.literal("INCOME"),
   income_type: z.enum(INCOME_TYPES),
-  customer: z.string().trim().min(2).max(80).regex(/^[A-Za-z .'-]+$/, {
+  customer: z.string().trim().min(2).max(80).refine(isValidCustomerName, {
     message: "Use letters, spaces, periods, apostrophes, or hyphens only.",
   }),
   description: descriptionSchema,
@@ -88,6 +93,21 @@ const incomeSchema = z.object({
 function fieldErrors(error: z.ZodError) {
   return Object.fromEntries(
     error.issues.map((issue) => [String(issue.path[0] ?? "form"), issue.message]),
+  );
+}
+
+function transactionReadFailure(error: unknown, userId: string) {
+  const quotaExceeded = isFirestoreQuotaError(error);
+  console.error("Unable to load transaction data.", { userId, quotaExceeded });
+  return NextResponse.json(
+    {
+      error: quotaExceeded
+        ? "The database quota is temporarily exhausted. Please try again later."
+        : "Transactions are temporarily unavailable.",
+    },
+    quotaExceeded
+      ? { status: 503, headers: { "Retry-After": "60", "X-Firestore-Quota": "exhausted" } }
+      : { status: 500 },
   );
 }
 
@@ -180,6 +200,13 @@ export async function GET(request: Request) {
   const includeDeleted = searchParams.get("includeDeleted") === "1";
   const balanceStart = searchParams.get("start");
   const balanceEnd = searchParams.get("end");
+  const balanceOnly = searchParams.get("balanceOnly") === "1";
+  const validBalanceRange = Boolean(
+    balanceStart &&
+    balanceEnd &&
+    /^\d{4}-\d{2}-\d{2}$/.test(balanceStart) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(balanceEnd),
+  );
   const requestedLimit = searchParams.get("limit");
   const limit = requestedLimit ? Number(requestedLimit) : 500;
   if (!Number.isInteger(limit) || limit < 1 || limit > 5000) {
@@ -194,6 +221,17 @@ export async function GET(request: Request) {
     (cursorId && !/^[A-Za-z0-9_-]{1,128}$/.test(cursorId)) ||
     Boolean(cursorDate) !== Boolean(cursorId)) {
     return NextResponse.json({ error: "Invalid transaction cursor." }, { status: 422 });
+  }
+  if (balanceOnly) {
+    if (!validBalanceRange) {
+      return NextResponse.json({ error: "Invalid balance date range." }, { status: 422 });
+    }
+    try {
+      const balance = await getTransactionBalance(balanceStart!, balanceEnd!);
+      return NextResponse.json({ balance });
+    } catch (error) {
+      return transactionReadFailure(error, profile.id);
+    }
   }
 
   const expenses = getFirebaseAdminDb().collection("expenses");
@@ -212,6 +250,7 @@ export async function GET(request: Request) {
       "amount",
       "payment_method",
       "transaction_time",
+      "created_at",
       "bill_path",
       "deletedAt",
       "deleted_at",
@@ -222,10 +261,12 @@ export async function GET(request: Request) {
   const pagedQuery = cursorDate && cursorId
     ? orderedQuery.startAfter(cursorDate, cursorId)
     : orderedQuery;
-  const snapshot = await getWithIndexFallback(
-    pagedQuery.limit(limit + 1),
-    allTransactionsQuery,
-  );
+  let snapshot: QuerySnapshot;
+  try {
+    snapshot = await pagedQuery.limit(limit + 1).get();
+  } catch (error) {
+    return transactionReadFailure(error, profile.id);
+  }
 
   let data: ExpenseRow[] = snapshot.docs
     .filter((doc) => includeDeleted ||
@@ -252,9 +293,11 @@ export async function GET(request: Request) {
       vendor_name: String(row.vendor_name ?? ""),
       amount: Number(row.amount ?? 0),
       payment_method: typeof row.payment_method === "string" ? row.payment_method : undefined,
-      transaction_time: typeof row.transaction_time === "string"
-        ? row.transaction_time
-        : istTimeFromIso(String(row.expense_date ?? "")) || indiaTimeInputValue(),
+      transaction_time: resolveTransactionTime(
+        row.transaction_time,
+        String(row.expense_date ?? ""),
+        typeof row.created_at === "string" ? row.created_at : undefined,
+      ),
       created_by: String(row.created_by ?? ""),
       bill_path: typeof row.bill_path === "string" ? row.bill_path : undefined,
       deletedAt: typeof row.deletedAt === "string"
@@ -292,24 +335,12 @@ export async function GET(request: Request) {
   const lastTransaction = data[data.length - 1];
 
   let balance: { opening: number; income: number; expense: number; closing: number } | undefined;
-  if (balanceStart && balanceEnd &&
-      /^\d{4}-\d{2}-\d{2}$/.test(balanceStart) &&
-      /^\d{4}-\d{2}-\d{2}$/.test(balanceEnd)) {
-    const balanceSnapshot = await allTransactionsQuery.limit(5000).get();
-    const balanceRows = balanceSnapshot.docs
-      .filter((doc) => !doc.data().deletedAt && !doc.data().deleted_at)
-      .map((doc) => {
-        const row = doc.data();
-        return {
-          id: doc.id,
-          type: row.type === "INCOME" ? "INCOME" as const : "EXPENSE" as const,
-          category: String(row.category ?? ""),
-          amount: Number(row.amount ?? 0),
-          expense_date: String(row.expense_date ?? ""),
-          description: String(row.description ?? ""),
-        };
-      });
-    balance = calculateOpeningAndClosingBalance(balanceRows, balanceStart, balanceEnd);
+  if (validBalanceRange) {
+    try {
+      balance = await getTransactionBalance(balanceStart!, balanceEnd!);
+    } catch (error) {
+      return transactionReadFailure(error, profile.id);
+    }
   }
 
   return NextResponse.json({
@@ -364,6 +395,8 @@ export async function POST(request: Request) {
       const db = getFirebaseAdminDb();
       const ref = db.collection("expenses").doc();
       const revisionRef = db.collection("operations").doc("transactionsRevision_shared");
+      const createdAt = new Date().toISOString();
+      const transactionTime = parsed.data.transaction_time ?? istTimeFromIso(createdAt);
       const saved = await runRateLimitedWrite(profile.id, "transactions", (transaction) => {
         transaction.create(ref, {
           type: "INCOME",
@@ -371,14 +404,14 @@ export async function POST(request: Request) {
           customer: parsed.data.customer,
           description: parsed.data.description,
           amount: parsed.data.amount,
-          expense_date: istDateTimeIso(parsed.data.expense_date, parsed.data.transaction_time),
-          transaction_time: parsed.data.transaction_time,
+          expense_date: istDateTimeIso(parsed.data.expense_date, transactionTime),
+          transaction_time: transactionTime,
           payment_method: parsed.data.payment_method,
           ...(vehicle?.success ? { vehicle_number: vehicle.data } : {}),
           ...(vehicle?.success ? { vehicle_number_key: normalizeVehicleNumber(vehicle.data) } : {}),
           ...(parsed.data.reference ? { reference: parsed.data.reference } : {}),
           created_by: profile.id,
-          created_at: new Date().toISOString(),
+          created_at: createdAt,
         });
         transaction.set(revisionRef, { revision: FieldValue.increment(1) }, { merge: true });
         return ref.id;
@@ -437,6 +470,8 @@ export async function POST(request: Request) {
     const db = getFirebaseAdminDb();
     const ref = db.collection("expenses").doc();
     const revisionRef = db.collection("operations").doc("transactionsRevision_shared");
+    const createdAt = new Date().toISOString();
+    const transactionTime = parsed.data.transaction_time ?? istTimeFromIso(createdAt);
     const saved = await runRateLimitedWrite(profile.id, "transactions", (transaction) => {
       transaction.create(ref, {
         type: "EXPENSE",
@@ -448,12 +483,12 @@ export async function POST(request: Request) {
         ...(parsed.data.vendor_name ? { vendor_name: parsed.data.vendor_name } : {}),
         description: parsed.data.description,
         amount: parsed.data.amount,
-        expense_date: istDateTimeIso(parsed.data.expense_date, parsed.data.transaction_time),
-        transaction_time: parsed.data.transaction_time,
+        expense_date: istDateTimeIso(parsed.data.expense_date, transactionTime),
+        transaction_time: transactionTime,
         payment_method: parsed.data.payment_method,
         ...(billPath ? { bill_path: billPath } : {}),
         created_by: profile.id,
-        created_at: new Date().toISOString(),
+        created_at: createdAt,
       });
       transaction.set(revisionRef, { revision: FieldValue.increment(1) }, { merge: true });
       return ref.id;

@@ -1,10 +1,10 @@
 import { requireRole } from "@/lib/auth";
 import { ExpensesPanel } from "@/components/expenses/expenses-panel";
 import { getFirebaseAdminDb } from "@/lib/firebase/admin";
-import { getWithIndexFallback } from "@/lib/firebase/query-with-index-fallback";
+import { isFirestoreQuotaError } from "@/lib/firebase/errors";
 import { normalizeVehicleRegistration } from "@/lib/transaction-config";
 import { normalizeVehicleNumber } from "@/lib/vehicle-number";
-import { istTimeFromIso, indiaTimeInputValue } from "@/lib/transactions/time";
+import { resolveTransactionTime } from "@/lib/transactions/time";
 
 export default async function ExpensesPage({
   searchParams,
@@ -29,15 +29,24 @@ export default async function ExpensesPage({
       "amount",
       "payment_method",
       "transaction_time",
+      "created_at",
       "deletedAt",
       "deleted_at",
     );
-  const snapshot = await getWithIndexFallback(
-    allTransactionsQuery.orderBy("expense_date", "desc").limit(501),
-    allTransactionsQuery,
-  );
+  const { snapshot, initialLoadError } = await allTransactionsQuery
+    .orderBy("expense_date", "desc")
+    .limit(501)
+    .get()
+    .then((snapshot) => ({ snapshot, initialLoadError: "" }))
+    .catch((error: unknown) => {
+      if (!isFirestoreQuotaError(error)) throw error;
+      return {
+        snapshot: undefined,
+        initialLoadError: "The database quota is temporarily exhausted. Please try again later.",
+      };
+    });
 
-  let data = snapshot.docs.map((doc) => {
+  let data = (snapshot?.docs ?? []).map((doc) => {
     const row = doc.data();
     return {
       id: doc.id,
@@ -62,13 +71,15 @@ export default async function ExpensesPage({
       deletedAt: typeof row.deletedAt === "string"
         ? row.deletedAt
         : typeof row.deleted_at === "string" ? row.deleted_at : undefined,
-      transaction_time: typeof row.transaction_time === "string"
-        ? row.transaction_time
-        : istTimeFromIso(String(row.expense_date ?? "")) || indiaTimeInputValue(),
+      transaction_time: resolveTransactionTime(
+        row.transaction_time,
+        String(row.expense_date ?? ""),
+        typeof row.created_at === "string" ? row.created_at : undefined,
+      ),
     };
   });
 
-  if (params.transaction) {
+  if (params.transaction && snapshot) {
     const selected = await expenses.doc(params.transaction).get();
     if (selected.exists) {
       const row = selected.data();
@@ -92,9 +103,11 @@ export default async function ExpensesPage({
               : undefined,
           amount: Number(row.amount ?? 0),
           payment_method: typeof row.payment_method === "string" ? row.payment_method : "CASH",
-          transaction_time: typeof row.transaction_time === "string"
-            ? row.transaction_time
-            : istTimeFromIso(String(row.expense_date ?? "")) || indiaTimeInputValue(),
+          transaction_time: resolveTransactionTime(
+            row.transaction_time,
+            String(row.expense_date ?? ""),
+            typeof row.created_at === "string" ? row.created_at : undefined,
+          ),
           reference: typeof row.reference === "string" ? row.reference : "",
           notes: typeof row.notes === "string" ? row.notes : "",
           bill_path: typeof row.bill_path === "string" ? row.bill_path : "",
@@ -116,9 +129,10 @@ export default async function ExpensesPage({
       initialData={data}
       role={user.role}
       permissions={user.permissions}
+      initialLoadError={initialLoadError}
       initialSearch={params.search ?? ""}
       initialTab={params.tab === "stats" || params.tab === "more" ? params.tab : "transactions"}
-      initialHasMore={snapshot.docs.length > 500}
+      initialHasMore={(snapshot?.docs.length ?? 0) > 500}
       initialCursor={lastTransaction ? {
         date: String(lastTransaction.expense_date ?? ""),
         id: lastTransaction.id,
