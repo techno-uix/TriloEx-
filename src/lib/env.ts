@@ -1,4 +1,4 @@
-function requireEnv(value: string | undefined, name: string): string {
+export function requireEnv(value: string | undefined, name: string): string {
   if (!value) {
     throw new Error(`Missing environment variable: ${name}. Add it to .env.local (see .env.example).`);
   }
@@ -17,14 +17,6 @@ export function getFirebasePublicEnv() {
       "NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID",
     ),
     appId: requireEnv(process.env.NEXT_PUBLIC_FIREBASE_APP_ID, "NEXT_PUBLIC_FIREBASE_APP_ID"),
-  };
-}
-
-export function getFirebaseAdminEnv() {
-  return {
-    projectId: requireEnv(process.env.FIREBASE_PROJECT_ID, "FIREBASE_PROJECT_ID"),
-    clientEmail: requireEnv(process.env.FIREBASE_CLIENT_EMAIL, "FIREBASE_CLIENT_EMAIL"),
-    privateKey: requireEnv(process.env.FIREBASE_PRIVATE_KEY, "FIREBASE_PRIVATE_KEY").replace(/\\n/g, "\n"),
   };
 }
 

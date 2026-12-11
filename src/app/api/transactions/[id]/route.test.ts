@@ -10,6 +10,8 @@ vi.mock("@/lib/auth", () => ({
   getCurrentUserProfile: mocks.getCurrentUserProfile,
 }));
 
+vi.mock("server-only", () => ({}));
+
 vi.mock("@/lib/db/document-store", () => ({
   getAppDb: mocks.getAppDb,
   increment: vi.fn((amount: number) => ({ amount })),

@@ -10,6 +10,10 @@ export const metadata: Metadata = {
   },
   description: "Techno all car service workshop management.",
   applicationName: "Techno - All Car Service",
+  robots: {
+    index: false,
+    follow: false,
+  },
   icons: {
     icon: "/brand-icon.svg",
   },

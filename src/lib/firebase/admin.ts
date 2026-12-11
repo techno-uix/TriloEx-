@@ -1,8 +1,10 @@
+import "server-only";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
-import { getFirebaseAdminEnv, getFirebasePublicEnv } from "@/lib/env";
+import { getFirebasePublicEnv } from "@/lib/env";
+import { getFirebaseAdminEnv } from "@/lib/env.server";
 
 function getFirebaseAdminApp() {
   const existing = getApps();
