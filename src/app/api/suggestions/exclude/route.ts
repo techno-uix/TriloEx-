@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { JOB_CARD_SUGGESTION_FIELDS, type JobCardSuggestionField } from "@/lib/job-cards/suggestion-config";
 import { clearJobCardSuggestionCache } from "@/lib/job-cards/suggestion-cache";
 import { normalizeSuggestionText } from "@/lib/job-cards/suggestions";
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   const id = createHash("sha256")
     .update(`${profile.id}\u0000${field}\u0000${normalized}`)
     .digest("hex");
-  await getFirebaseAdminDb().collection("jobCardSuggestionExclusions").doc(id).set({
+  await getAppDb().collection("jobCardSuggestionExclusions").doc(id).set({
     user_id: profile.id,
     field,
     value,

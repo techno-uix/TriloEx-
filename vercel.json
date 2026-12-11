@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/firestore-to-neon",
+      "schedule": "30 20 * * *"
+    }
+  ]
+}

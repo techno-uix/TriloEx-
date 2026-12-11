@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import {
   jobOrderSequence,
   normalizeJobStatus,
@@ -20,7 +20,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
   const profile = await getCurrentUserProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const vehicleSnapshot = await db.collection("vehicle_cards").doc(id).get();
   if (vehicleSnapshot.exists) {
     const vehicle = normalizeVehicleCardDocument(id, vehicleSnapshot.data() ?? {});
@@ -40,7 +40,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
   const profile = await getCurrentUserProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-  const v2Vehicle = await getFirebaseAdminDb().collection("vehicle_cards").doc(id).get();
+  const v2Vehicle = await getAppDb().collection("vehicle_cards").doc(id).get();
   if (v2Vehicle.exists) {
     const latestVisitId = String(v2Vehicle.data()?.latest_visit_id ?? "");
     if (!latestVisitId) return NextResponse.json({ error: "Vehicle card has no visits." }, { status: 409 });
@@ -62,7 +62,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
     return NextResponse.json({ error: "Signatures must be PNG data URLs." }, { status: 422 });
   }
 
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const ref = db.collection("job_cards").doc(id);
   try {
     const updated = await db.runTransaction(async (transaction) => {
@@ -117,7 +117,7 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
   const profile = await getCurrentUserProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const vehicleRef = db.collection("vehicle_cards").doc(id);
   const vehicleSnapshot = await vehicleRef.get();
   if (vehicleSnapshot.exists) {

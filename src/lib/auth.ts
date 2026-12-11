@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { cache } from "react";
-import { getFirebaseAdminAuth, getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getFirebaseAdminAuth } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { getSessionCookieName } from "@/lib/env";
 import { defaultPermissions, type UserPermissions } from "@/lib/permissions";
 import type { UserRole } from "@/lib/types";
@@ -49,7 +50,7 @@ const getCurrentUserProfileCached = cache(async (): Promise<UserProfile | null> 
     return null;
   }
 
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const userDoc = await db.collection("users").doc(user.uid).get();
   const data = userDoc.data();
   return {

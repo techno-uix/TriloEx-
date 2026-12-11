@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { FieldValue } from "firebase-admin/firestore";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb, getFirebaseAdminStorageBucket } from "@/lib/firebase/admin";
+import { getFirebaseAdminStorageBucket } from "@/lib/firebase/admin";
+import { getAppDb, increment } from "@/lib/db/document-store";
 import { can } from "@/lib/permissions";
 import { allowWrite } from "@/lib/write-rate-limit";
 
@@ -23,7 +23,7 @@ export async function deleteTransaction(request: Request, id: string) {
   }
 
   try {
-    const db = getFirebaseAdminDb();
+    const db = getAppDb();
     const transactionRef = db.collection("expenses").doc(id);
     const snapshot = await transactionRef.get();
     if (!snapshot.exists || snapshot.data()?.deletedAt || snapshot.data()?.deleted_at) {
@@ -63,7 +63,7 @@ export async function deleteTransaction(request: Request, id: string) {
         request.headers.get("x-real-ip")?.trim() ||
         null,
     });
-    batch.set(revisionRef, { revision: FieldValue.increment(1) }, { merge: true });
+    batch.set(revisionRef, { revision: increment(1) }, { merge: true });
     await batch.commit();
     if (typeof row.bill_path === "string") {
       try {
@@ -93,7 +93,7 @@ export async function undoTransaction(id: string) {
   }
 
   try {
-    const db = getFirebaseAdminDb();
+    const db = getAppDb();
     const ref = db.collection("expenses").doc(id);
     const snapshot = await ref.get();
     const row = snapshot.data();
@@ -117,7 +117,7 @@ export async function undoTransaction(id: string) {
       timestamp: new Date().toISOString(),
     });
     batch.set(db.collection("operations").doc("transactionsRevision_shared"), {
-      revision: FieldValue.increment(1),
+      revision: increment(1),
     }, { merge: true });
     await batch.commit();
     return NextResponse.json({ ok: true });

@@ -1,14 +1,16 @@
 # Garage Workshop Management System
 
 Production-oriented Next.js application for garage operations with Firebase
-authentication and a responsive interface. Every authenticated account has the
-same access to shared workshop data and account administration.
+Authentication, Neon PostgreSQL application data, and a responsive interface.
+Every authenticated account has the same access to shared workshop data and
+account administration.
 
 ## Stack
 
 - Next.js 16 App Router + TypeScript
 - Tailwind CSS v4
-- Firebase Authentication + Firestore + Firebase Storage
+- Neon PostgreSQL for application data
+- Firebase Authentication for sign-in and Firebase Storage for existing bills
 - React Hook Form + Zod validation
 - Recharts analytics
 - IndexedDB offline queue for expense entry
@@ -26,7 +28,7 @@ same access to shared workshop data and account administration.
 - Mobile Transactions and Stats tabs with period navigation, calendar/monthly summaries, and category charts
 - Transaction period and month selection preserved in the URL query string
 - Shared transaction reads and mutations, available to authenticated accounts
-- User management linked to Firebase Authentication and Firestore
+- User management linked to Firebase Authentication and Neon profiles
 - API routes with server-side session checks and input validation
 - PWA manifest and service worker registration
 - Offline expense queue with auto-sync when online
@@ -50,14 +52,21 @@ npm install
 cp .env.example .env.local
 ```
 
-3. Configure Firebase:
+3. Configure Firebase Authentication:
 
-- Create project on Firebase free tier
 - Enable Email/Password auth
-- Create Firestore database
 - Create a service account and set credentials in `.env.local`
 
-4. Start development server:
+4. Configure Neon:
+
+- Set the server-only `NEON_DATABASE_URL` in `.env.local`
+- Apply the schema and import any already-staged Firestore documents:
+
+```bash
+npm run db:neon:migrate
+```
+
+5. Start development server:
 
 ```bash
 npm run dev
@@ -66,15 +75,15 @@ npm run dev
 ## User management
 
 Authenticated users can manage accounts at `/users`. Accounts are created in Firebase
-Authentication and mirrored to `users/{uid}` in Firestore. Legacy role and permission
+Authentication and mirrored to `users/{uid}` in Neon. Legacy role and permission
 fields remain stored but no longer restrict access. Password resets are sent through Firebase Authentication.
 If email delivery is unavailable, the admin UI displays a reset link once for manual
 copying. Account actions are written to `auditLogs`.
 
-The server uses the following environment settings. Existing Firebase keys and
-credentials should be added to both `.env.local` and the Vercel project as
-appropriate:
+The server uses the following environment settings. Set the Neon URL and
+Firebase credentials in `.env.local` and the Vercel project as appropriate:
 
+- `NEON_DATABASE_URL` (server-only pooled Neon connection string)
 - `NEXT_PUBLIC_FIREBASE_API_KEY` (required for Firebase password reset email delivery)
 - `NEXT_PUBLIC_APP_URL` (production app URL; used for reset continuation and public metadata)
 - `NEXT_PUBLIC_CONTACT_EMAIL` and `NEXT_PUBLIC_CONTACT_PHONE` (optional public contact details;
@@ -85,9 +94,9 @@ appropriate:
   and `NEXT_PUBLIC_FIREBASE_APP_ID`
 
 In Firebase Authentication, enable Email/Password sign-in, configure the password
-reset email template and add the production app domain to Authorized domains. Deploy
-the Firestore rules and indexes with `firebase deploy --only
-firestore:rules,firestore:indexes`.
+reset email template and add the production app domain to Authorized domains.
+Firestore rules and indexes are retained for Firebase-side migration/legacy tooling;
+application reads and writes use Neon.
 
 Run unit tests with `npm test`.
 
@@ -104,7 +113,8 @@ Run unit tests with `npm test`.
 ## Free-Tier Deployment
 
 - Frontend: Vercel free tier
-- Database/Auth/Storage: Firebase Spark plan
+- Database: Neon
+- Authentication and legacy file storage: Firebase
 
 ## Job cards
 
@@ -138,8 +148,8 @@ lifetime billed amount, individual visit exports, and vehicle history exports.
 Suggestions load on demand from `jobCardSuggestions` (200 ms debounce, 8-result
 cap); rank weights are maintained in `src/lib/job-cards/suggestion-config.ts`.
 Users can hide suggestions without deleting the original visit. Firestore
-composite indexes for visit history, suggestion prefixes/trigrams, and exclusions
-are declared in `firebase/firestore.indexes.json`.
+composite indexes for legacy migration paths and compatibility are declared in
+`firebase/firestore.indexes.json`.
 
 Use **Export PDF** or **Preview PDF** for a visit, **History PDF** for a vehicle,
 and **Blank form PDF** for handwritten use. History export can append visit forms.
@@ -147,18 +157,21 @@ PDFs default to A4; append `?size=LETTER` to a PDF endpoint for US Letter.
 Malayalam is embedded using the licensed Manjari font alongside the PDF's
 English font.
 
-## Firebase data model
+## Application data model
 
-The application uses Firestore collections for `users`, `job_cards`, `expenses`,
-`revenues`, `payments`, `notifications`, `auditLogs`, `passwordResetCooldowns`,
-`userAdminState`, and `operations`. The Admin SDK accesses account-control and audit
-collections; client rules deny access to them. Firebase Admin credentials are
-server-only; browser code only receives the `NEXT_PUBLIC_FIREBASE_*` values.
-transactions use Firestore soft-delete timestamps (`deletedAt` and the compatible
-`deleted_at` field). Job cards contain customer address and phones, vehicle details,
-`vehicle_cards`, `jobCardVisits`, `vehicleCardRegistryV2`, `jobCardSuggestions`,
-and `jobCardSuggestionExclusions` store the vehicle/visit model and derived
-suggestion indexes. Visit documents retain demanded repairs, dealer/fuel/checklist
+Application documents are stored in Neon `app_documents` as JSONB records keyed by
+collection path and document ID. This preserves imported Firestore document IDs
+and data shapes while the app moves to Neon. It contains collections such as
+`users`, `job_cards`, `expenses`, `auditLogs`, `passwordResetCooldowns`,
+`userAdminState`, and `operations`. Neon access is server-only and happens after
+the Firebase session is verified. Firebase Admin credentials are server-only;
+browser code only receives the `NEXT_PUBLIC_FIREBASE_*` values. Transactions
+use soft-delete timestamps (`deletedAt` and the compatible
+`deleted_at` field). Job cards contain customer addresses, phones, and vehicle
+details. The `vehicle_cards`, `jobCardVisits`, `vehicleCardRegistryV2`,
+`jobCardSuggestions`, and `jobCardSuggestionExclusions` collections store the
+vehicle/visit model and derived suggestion indexes. Visit documents retain
+demanded repairs, dealer/fuel/checklist
 details, shortage/damage notes, signatures, promised/actual delivery, and ordered
 work-done rows. Legacy `job_cards` fields and APIs remain available and are
 normalized when read.
@@ -172,4 +185,4 @@ to In Progress, and any nonterminal status can be cancelled.
 - Revenue, reports, analytics depth
 - Customer management
 - Full table pagination/sorting using TanStack Table
-- Firestore query pagination for large job-card collections
+- Neon query pagination for large job-card collections

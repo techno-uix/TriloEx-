@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getCurrentUserProfile: vi.fn(),
-  getFirebaseAdminDb: vi.fn(),
+  getAppDb: vi.fn(),
   allowWrite: vi.fn(),
 }));
 
@@ -10,8 +10,9 @@ vi.mock("@/lib/auth", () => ({
   getCurrentUserProfile: mocks.getCurrentUserProfile,
 }));
 
-vi.mock("@/lib/firebase/admin", () => ({
-  getFirebaseAdminDb: mocks.getFirebaseAdminDb,
+vi.mock("@/lib/db/document-store", () => ({
+  getAppDb: mocks.getAppDb,
+  increment: vi.fn((amount: number) => ({ amount })),
 }));
 
 vi.mock("@/lib/write-rate-limit", () => ({
@@ -66,7 +67,7 @@ describe("transaction category updates", () => {
         return { id: id ?? `${name}-1` };
       }),
     }));
-    mocks.getFirebaseAdminDb.mockReturnValue(db);
+    mocks.getAppDb.mockReturnValue(db);
 
     const request = new Request("http://localhost/api/transactions/tx-1", {
       method: "PUT",
@@ -97,7 +98,7 @@ describe("transaction category updates", () => {
   });
 
   it("returns complete transaction details for global-search editing", async () => {
-    mocks.getFirebaseAdminDb.mockReturnValue({
+    mocks.getAppDb.mockReturnValue({
       collection: vi.fn(() => ({
         doc: vi.fn(() => ({
           get: vi.fn().mockResolvedValue({

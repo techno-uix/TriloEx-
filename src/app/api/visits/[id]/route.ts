@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import {
   calculateJobCardTotal,
   jobOrderSequence,
@@ -20,7 +20,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
   const profile = await getCurrentUserProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const snapshot = await db.collection("jobCardVisits").doc(id).get();
   if (!snapshot.exists || snapshot.data()?.deleted_at) {
     return NextResponse.json({ error: "Visit not found." }, { status: 404 });
@@ -54,7 +54,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
   }
   const body = json as Record<string, unknown>;
   const updateOwner = body.update_vehicle_owner === true;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const visitRef = db.collection("jobCardVisits").doc(id);
   try {
     const result = await db.runTransaction(async (transaction) => {
@@ -191,7 +191,7 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
   const profile = await getCurrentUserProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const visitRef = db.collection("jobCardVisits").doc(id);
   try {
     await db.runTransaction(async (transaction) => {

@@ -1,7 +1,7 @@
 import { requireRole } from "@/lib/auth";
 import { ExpensesPanel } from "@/components/expenses/expenses-panel";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
-import { isFirestoreQuotaError } from "@/lib/firebase/errors";
+import { getAppDb } from "@/lib/db/document-store";
+import { isNeonUnavailableError } from "@/lib/db/errors";
 import { normalizeVehicleRegistration } from "@/lib/transaction-config";
 import { normalizeVehicleNumber } from "@/lib/vehicle-number";
 import { resolveTransactionTime } from "@/lib/transactions/time";
@@ -13,7 +13,7 @@ export default async function ExpensesPage({
 }) {
   const user = await requireRole(["MASTER", "USER"]);
   const params = await searchParams;
-  const expenses = getFirebaseAdminDb().collection("expenses");
+  const expenses = getAppDb().collection("expenses");
   const allTransactionsQuery = expenses
     .select(
       "created_by",
@@ -39,10 +39,10 @@ export default async function ExpensesPage({
     .get()
     .then((snapshot) => ({ snapshot, initialLoadError: "" }))
     .catch((error: unknown) => {
-      if (!isFirestoreQuotaError(error)) throw error;
+      if (!isNeonUnavailableError(error)) throw error;
       return {
         snapshot: undefined,
-        initialLoadError: "The database quota is temporarily exhausted. Please try again later.",
+        initialLoadError: "The database is temporarily unavailable. Please try again later.",
       };
     });
 
@@ -51,12 +51,12 @@ export default async function ExpensesPage({
     return {
       id: doc.id,
       type: (row.type === "INCOME" ? "INCOME" : "EXPENSE") as "INCOME" | "EXPENSE",
-      expense_date: row.expense_date,
-      category: row.category,
-      expense_type: row.expense_type,
-      description: row.description,
-      vendor_name: row.vendor_name ?? null,
-      customer: row.customer ?? null,
+      expense_date: String(row.expense_date ?? ""),
+      category: String(row.category ?? ""),
+      expense_type: typeof row.expense_type === "string" ? row.expense_type : undefined,
+      description: String(row.description ?? ""),
+      vendor_name: typeof row.vendor_name === "string" ? row.vendor_name : undefined,
+      customer: typeof row.customer === "string" ? row.customer : undefined,
       vehicle_number: typeof row.vehicle_number === "string"
         ? normalizeVehicleRegistration(row.vehicle_number)
         : undefined,
@@ -66,8 +66,8 @@ export default async function ExpensesPage({
           ? normalizeVehicleNumber(row.vehicle_number)
           : undefined,
       amount: Number(row.amount ?? 0),
-      payment_method: row.payment_method,
-      created_by: row.created_by,
+      payment_method: typeof row.payment_method === "string" ? row.payment_method : undefined,
+      created_by: typeof row.created_by === "string" ? row.created_by : undefined,
       deletedAt: typeof row.deletedAt === "string"
         ? row.deletedAt
         : typeof row.deleted_at === "string" ? row.deleted_at : undefined,
@@ -91,8 +91,8 @@ export default async function ExpensesPage({
           category: String(row.category ?? ""),
           expense_type: typeof row.expense_type === "string" ? row.expense_type : undefined,
           description: String(row.description ?? ""),
-          vendor_name: typeof row.vendor_name === "string" ? row.vendor_name : null,
-          customer: typeof row.customer === "string" ? row.customer : null,
+          vendor_name: typeof row.vendor_name === "string" ? row.vendor_name : undefined,
+          customer: typeof row.customer === "string" ? row.customer : undefined,
           vehicle_number: typeof row.vehicle_number === "string"
             ? normalizeVehicleRegistration(row.vehicle_number)
             : undefined,

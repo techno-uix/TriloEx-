@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
+import type { QuerySnapshot } from "@/lib/db/document-store";
 import { can } from "@/lib/permissions";
 import { normalizeVehicleRegistration } from "@/lib/transaction-config";
 import {
@@ -48,9 +49,9 @@ async function jobCardSuggestions(
   const cached = getCachedJobCardSuggestions(cacheKey);
   if (cached) return cached;
 
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const index = db.collection("jobCardSuggestions");
-  const queries: Promise<FirebaseFirestore.QuerySnapshot>[] = [
+  const queries: Promise<QuerySnapshot>[] = [
     index.where("field", "==", field)
       .where("prefixes", "array-contains", normalizedQuery)
       .limit(100)
@@ -122,7 +123,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unsupported suggestion field." }, { status: 400 });
   }
   try {
-    const expenses = getFirebaseAdminDb().collection("expenses");
+    const expenses = getAppDb().collection("expenses");
     const allTransactionsQuery = expenses
       .select("expense_date", "vehicle_number", "customer", "deletedAt", "deleted_at");
     const snapshot = await allTransactionsQuery.orderBy("expense_date", "desc").limit(500).get();

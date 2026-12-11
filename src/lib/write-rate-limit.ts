@@ -1,15 +1,15 @@
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
-import type { Transaction } from "firebase-admin/firestore";
+import { getAppDb } from "@/lib/db/document-store";
+import type { DocumentSnapshot, DocumentTransaction } from "@/lib/db/document-store";
 
 const WINDOW_MS = 60_000;
 const MAX_WRITES_PER_WINDOW = 12;
 
 function writeLimitReference(uid: string, operation: string) {
-  return getFirebaseAdminDb().collection("apiWriteLimits").doc(`${uid}_${operation}`);
+  return getAppDb().collection("apiWriteLimits").doc(`${uid}_${operation}`);
 }
 
 function nextWriteLimit(
-  snapshot: FirebaseFirestore.DocumentSnapshot,
+  snapshot: DocumentSnapshot,
   now: number,
   maximum: number,
 ) {
@@ -25,10 +25,10 @@ function nextWriteLimit(
 export async function runRateLimitedWrite<T>(
   uid: string,
   operation: string,
-  write: (transaction: Transaction) => Promise<T> | T,
+  write: (transaction: DocumentTransaction) => Promise<T> | T,
   maximum = MAX_WRITES_PER_WINDOW,
 ): Promise<{ allowed: true; value: T } | { allowed: false }> {
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const ref = db.collection("apiWriteLimits").doc(`${uid}_${operation}`);
   const now = Date.now();
 
@@ -47,7 +47,7 @@ export async function allowWrite(
   operation: string,
   maximum = MAX_WRITES_PER_WINDOW,
 ) {
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const ref = writeLimitReference(uid, operation);
   const now = Date.now();
 

@@ -12,18 +12,18 @@ export function LiveTransactionSync({
   const revision = useRef<number | null>(null);
   const [lastSync, setLastSync] = useState<Date | null>(null);
   const [online, setOnline] = useState(true);
-  const [quotaPaused, setQuotaPaused] = useState(false);
+  const [databasePaused, setDatabasePaused] = useState(false);
 
   useEffect(() => {
     let active = true;
     let refreshing = false;
     let checking = false;
-    let quotaExhausted = false;
+    let databaseUnavailable = false;
     let rateLimitCount = 0;
     let retryAfterAt = 0;
 
     async function sync() {
-      if (!active || checking || quotaExhausted || Date.now() < retryAfterAt ||
+      if (!active || checking || databaseUnavailable || Date.now() < retryAfterAt ||
           document.visibilityState === "hidden") return;
       checking = true;
       try {
@@ -39,11 +39,11 @@ export function LiveTransactionSync({
           if (active) setOnline(false);
           return;
         }
-        if (response.headers.get("X-Firestore-Quota") === "exhausted") {
-          quotaExhausted = true;
+        if (response.headers.get("X-Database-Unavailable") === "true") {
+          databaseUnavailable = true;
           if (active) {
             setOnline(false);
-            setQuotaPaused(true);
+            setDatabasePaused(true);
           }
           return;
         }
@@ -94,8 +94,8 @@ export function LiveTransactionSync({
     <span
       className={`inline-flex items-center gap-1.5 rounded-full border border-app-border px-2.5 py-1 text-xs ${online ? "text-emerald-500" : "text-orange-500"}`}
       aria-live="polite"
-      title={quotaPaused
-        ? "Live updates paused because the database quota is exhausted. Reload to try again."
+      title={databasePaused
+        ? "Live updates paused because the database is unavailable. Reload to try again."
         : online && lastSync ? `Synced at ${lastSync.toLocaleTimeString()}` : "Live updates unavailable"}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${online ? "bg-emerald-500" : "bg-orange-500"}`} />

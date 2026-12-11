@@ -1,11 +1,11 @@
-import type { Firestore, Transaction } from "firebase-admin/firestore";
+import type { DocumentTransaction, NeonDocumentStore } from "@/lib/db/document-store";
 import { buildJobCardSuggestionIndex } from "@/lib/job-cards/suggestions";
 import { clearJobCardSuggestionCache } from "@/lib/job-cards/suggestion-cache";
 import type { JobCard } from "@/lib/job-cards/types";
 
 export function writeVisitSuggestionIndex(
-  db: Firestore,
-  transaction: Transaction,
+  db: NeonDocumentStore,
+  transaction: DocumentTransaction,
   visitId: string,
   vehicleId: string,
   visit: JobCard,

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import {
   calculateJobCardTotal,
   jobCardNumber,
@@ -21,7 +21,7 @@ export async function GET(request: Request, { params }: RouteContext) {
   const profile = await getCurrentUserProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const vehicleSnapshot = await db.collection("vehicle_cards").doc(id).get();
   if (!vehicleSnapshot.exists) {
     const legacy = await db.collection("job_cards").doc(id).get();
@@ -115,7 +115,7 @@ export async function POST(request: Request, { params }: RouteContext) {
   const body = json as Record<string, unknown>;
   const overrideOpenVisit = body.override_open_visit === true;
   const updateOwner = body.update_vehicle_owner === true;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const vehicleRef = db.collection("vehicle_cards").doc(id);
   const visitRef = db.collection("jobCardVisits").doc();
   try {

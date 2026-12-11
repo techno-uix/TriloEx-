@@ -3,10 +3,12 @@
 ## What this project is
 
 Garage Workshop is a Next.js 16 App Router application for workshop staff. The
-current codebase uses Firebase Authentication, a server-side Firebase session
-cookie, and Firestore through the Firebase Admin SDK. Every signed-in account
-has the same access to shared workshop data and account administration. Legacy
-role fields are retained in storage but do not authorize or restrict access.
+current codebase uses Firebase Authentication and a server-side Firebase
+session cookie for identity, with application data in Neon PostgreSQL. The
+`app_documents` table stores collection/document-shaped JSONB records to
+preserve imported data. Every signed-in account has the same access to shared
+workshop data and account administration. Legacy role fields are retained in
+storage but do not authorize or restrict access.
 This file describes the code in this repository; verify implementation details
 in the referenced files before changing behavior.
 
@@ -18,7 +20,8 @@ does not provide editable source.
 ## Stack and useful commands
 
 - Next.js 16 App Router, React 19, TypeScript
-- Firebase Auth client SDK and Firebase Admin SDK / Firestore
+- Firebase Auth client SDK and Firebase Admin SDK
+- Neon PostgreSQL (`pg`) for server-side application data
 - Tailwind CSS v4, React Hook Form, Zod
 - Recharts for dashboard charts
 - IndexedDB (`idb`) for queued offline expense submissions
@@ -52,7 +55,7 @@ server pages and APIs must still verify the session themselves.
    five-day Firebase session cookie, and sets it HttpOnly, SameSite=Lax, and
    Secure in production.
 4. `src/lib/auth.ts` verifies the session cookie with revoked-token checking,
-   loads the profile from `users/{uid}`, and exposes `getSessionUser`,
+   loads the    profile from Neon `users/{uid}`, and exposes `getSessionUser`,
    `getCurrentUserProfile`, `requireUser`, and `requireRole`.
 5. Logout deletes the session cookie in
    `src/app/(auth)/login/actions.ts`.
@@ -92,7 +95,7 @@ All API handlers are under `src/app/api`.
   `search` and `category` filters are applied.
 - `POST /api/expenses`: Zod-validates category, description, positive amount,
   date, payment method and optional fields. The server sets `created_by` from
-  the session and writes the record and `created_at` to Firestore.
+  the session and   writes the record and `created_at` to Neon.
 - `GET /api/export/expenses`: CSV export, capped at 5,000 records. CSV values
   are escaped.
 - Expense categories and payment methods are defined in `src/lib/types.ts`.
@@ -102,8 +105,8 @@ All API handlers are under `src/app/api`.
 - The home and expenses pages provide the initial transaction page; the client
   does not immediately fetch that page a second time. Period-balance reads are
   cached for 60 seconds, and `balanceOnly=1` avoids re-reading transaction
-  rows. Firestore quota exhaustion is reported as a service-unavailable error
-  and is not automatically retried.
+  rows. Transient Neon connection failures are reported as service-unavailable
+  and are not automatically retried.
 - Offline entries are stored in browser IndexedDB (`gw-offline`, object store
   `expenseQueue`) and POSTed to `/api/expenses` when connectivity returns.
   The server supplies the user identity when syncing. This is a basic queue,
@@ -112,10 +115,10 @@ All API handlers are under `src/app/api`.
 ### Users (authenticated)
 
 - `GET /api/users`: pages through Firebase Auth accounts and merges each
-  account with its `users/{uid}` profile; returns name, email, legacy role,
+  account with its Neon `users/{uid}` profile; returns name, email, legacy role,
   disabled status, creation time and last sign-in.
 - `POST /api/users`: validates and lowercases email; creates Firebase Auth
-  account; writes `{ id, full_name, role }` to Firestore; rolls back created
+  account; writes `{ id, full_name, role }` to Neon; rolls back created
   records if required steps fail. Supports a
   temporary password or invite/reset-email mode.
 - `PATCH /api/users/[uid]` actions:
@@ -123,10 +126,10 @@ All API handlers are under `src/app/api`.
   - `setDisabled`: update Auth and internal disabled state, revoke refresh tokens and audit.
   - `revokeSessions`: revoke refresh tokens and audit.
 - `POST /api/users/[uid]/password-reset`: checks UID, applies per-target
-  five-minute Firestore cooldown, audits, then initiates password reset.
+  five-minute Neon cooldown, audits, then initiates password reset.
 - `src/lib/users/validation.ts` contains request schemas.
 - `src/lib/users/guards.ts` preserves the legacy user-mutation interface.
-- `src/lib/users/guarded-mutations.ts` applies guarded Firestore transactions.
+- `src/lib/users/guarded-mutations.ts` applies guarded Neon transactions.
 - `src/lib/users/server.ts` contains the authenticated API guard, audit logging, and reset
   cooldown acquisition.
 - `src/lib/users/password-reset.ts` calls Firebase Identity Toolkit
@@ -143,7 +146,7 @@ provider internals to the browser. Log only non-secret diagnostic details.
 ## Overview and charts
 
 `src/app/(app)/dashboard/page.tsx` requires authentication and reads shared
-`job_cards` and `expenses` from Firestore. It currently loads all documents
+`job_cards` and `expenses` from Neon. It currently loads all documents
 from both collections, then computes:
 
 - Month-to-date job-card **estimated value** from `estimated_cost`
@@ -176,8 +179,9 @@ the collections become large.
 - The password-reset helper calls Firebase's Google-hosted Identity Toolkit
   REST endpoint. That is Firebase Auth password-reset delivery, not Google
   account sign-in.
-- Firebase Admin SDK is server-only and initializes Auth and Firestore in
-  `src/lib/firebase/admin.ts`.
+- Firebase Admin SDK is server-only and initializes Auth in
+  `src/lib/firebase/admin.ts`; legacy Firestore access is retained only for
+  migration scripts.
 - Firebase Storage settings exist, but file upload/signed-URL features are
   not implemented.
 - Recharts is the only dashboard charting library.
@@ -186,9 +190,12 @@ the collections become large.
   waiting, claims clients and clears this app's old caches; it does not
   implement offline page/data caching.
 
-## Firestore data and access rules
+## Neon application data and Firebase migration rules
 
-Collections used by the application:
+Application documents are stored in the `app_documents` table as JSONB,
+keyed by collection path and document ID. The document-store adapter provides
+the existing collection/document operations and transactions on Neon.
+Collections used by the application include:
 
 - `users/{uid}`: `{ id, full_name, role }` profile.
 - `job_cards/{id}`: validated work details, status, assigned mechanic UID,
@@ -200,13 +207,10 @@ Collections used by the application:
 - `userAdminState/{uid}`: disabled-state mirror used in safeguards.
 - `operations/userAdminGuard`: transaction guard/revision for admin mutations.
 
-`firebase/firestore.rules` denies client reads/writes to profiles, audit and
-admin-state collections and denies unspecified collections by default. App
-queries use the Admin SDK and expose shared business data only after verifying
-the signed-in session. Composite index declarations are in
-`firebase/firestore.indexes.json` (assigned mechanic + job date; creator +
-expense date); creator/assignee indexes remain for compatibility with existing
-Firestore data and other query paths.
+Neon access is server-only, and app queries expose shared business data only
+after verifying the signed-in Firebase session. Firestore rules and indexes are
+retained for legacy migration and compatibility; normal application reads and
+writes no longer use Firestore.
 
 ## Environment configuration
 
@@ -222,6 +226,7 @@ commit them.
 - `FIREBASE_PROJECT_ID`
 - `FIREBASE_CLIENT_EMAIL`
 - `FIREBASE_PRIVATE_KEY` (escaped newlines are expanded server-side)
+- `NEON_DATABASE_URL` (server-only pooled Neon PostgreSQL connection string)
 - `SESSION_COOKIE_NAME` (optional; defaults to `gw_session`)
 - `NEXT_PUBLIC_APP_URL` (public app URL; reset continue URL and metadata)
 - `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_CONTACT_PHONE` (optional public
@@ -251,13 +256,14 @@ server access checks and API contracts intact unless explicitly asked otherwise.
 
 Run `npm test` for Vitest. Current tests in
 `src/lib/users/users.test.ts` cover access parity across authenticated
-accounts and user request schemas. Auth/session integration, Firestore route behavior, expense syncing
+accounts and user request schemas. Auth/session integration, Neon route behavior, expense syncing
 and charts do not currently have automated tests.
 
 ## Guidance for future changes
 
 1. Read the relevant route, server helper and UI component before editing.
 2. Preserve server-side Firebase session verification and shared-access behavior.
+   Keep application data access on Neon, not Firestore.
 3. Validate request bodies with the existing Zod patterns.
 4. Keep sensitive data out of client bundles, logs, audit records and responses.
 5. Keep chart labels honest about what the underlying data measures.

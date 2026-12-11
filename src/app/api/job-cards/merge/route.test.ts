@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getCurrentUserProfile: vi.fn(),
-  getFirebaseAdminDb: vi.fn(),
+  getAppDb: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ getCurrentUserProfile: mocks.getCurrentUserProfile }));
-vi.mock("@/lib/firebase/admin", () => ({ getFirebaseAdminDb: mocks.getFirebaseAdminDb }));
+vi.mock("@/lib/db/document-store", () => ({ getAppDb: mocks.getAppDb }));
 
 import { POST as mergeVehicles } from "@/app/api/job-cards/merge/route";
 
@@ -94,7 +94,7 @@ describe("vehicle-card merge API", () => {
     vi.clearAllMocks();
     db = createDb();
     mocks.getCurrentUserProfile.mockResolvedValue({ id: "staff-1", role: "USER" });
-    mocks.getFirebaseAdminDb.mockReturnValue(db);
+    mocks.getAppDb.mockReturnValue(db);
   });
 
   it("moves visits without changing Job Order Nos., updates totals, and records an audit entry", async () => {

@@ -1,7 +1,6 @@
-import { FieldValue } from "firebase-admin/firestore";
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb, increment } from "@/lib/db/document-store";
 import { can } from "@/lib/permissions";
 import { allowWrite } from "@/lib/write-rate-limit";
 
@@ -21,7 +20,7 @@ export async function POST(
   }
 
   try {
-    const db = getFirebaseAdminDb();
+    const db = getAppDb();
     const ref = db.collection("expenses").doc(id);
     const snapshot = await ref.get();
     const row = snapshot.data();
@@ -45,7 +44,7 @@ export async function POST(
       timestamp: restoredAt,
     });
     batch.set(db.collection("operations").doc("transactionsRevision_shared"), {
-      revision: FieldValue.increment(1),
+      revision: increment(1),
     }, { merge: true });
     await batch.commit();
     return NextResponse.json({ ok: true });

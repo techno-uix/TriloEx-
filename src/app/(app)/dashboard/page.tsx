@@ -1,7 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { MasterDashboard } from "@/components/dashboard/master-dashboard";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { normalizeVehicleRegistration } from "@/lib/transaction-config";
 
 function toDate(value: unknown): Date | null {
@@ -18,7 +18,7 @@ function toDate(value: unknown): Date | null {
 
 const getDashboardData = unstable_cache(
   async () => {
-    const db = getFirebaseAdminDb();
+    const db = getAppDb();
     const [transactionsSnapshot, jobCardsSnapshot] = await Promise.all([
       db.collection("expenses")
         .select(

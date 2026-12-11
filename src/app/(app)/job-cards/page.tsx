@@ -1,6 +1,6 @@
 import { requireRole } from "@/lib/auth";
 import { JobCardsPanel } from "@/components/job-cards/job-cards-panel";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { normalizeJobCardDocument } from "@/lib/job-cards/migration";
 import { normalizeVehicleCardDocument } from "@/lib/job-cards/records";
 
@@ -11,7 +11,7 @@ export default async function JobCardsPage({
 }) {
   const profile = await requireRole(["MASTER", "USER"]);
   const params = await searchParams;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const vehicleSnapshot = await db.collection("vehicle_cards").orderBy("updated_at", "desc").limit(100).get();
   const data = vehicleSnapshot.empty
     ? (await db.collection("job_cards").orderBy("date", "desc").limit(100).get()).docs

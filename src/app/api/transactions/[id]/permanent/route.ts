@@ -1,7 +1,7 @@
-import { FieldValue } from "firebase-admin/firestore";
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb, getFirebaseAdminStorageBucket } from "@/lib/firebase/admin";
+import { getFirebaseAdminStorageBucket } from "@/lib/firebase/admin";
+import { getAppDb, increment } from "@/lib/db/document-store";
 import { can } from "@/lib/permissions";
 import { allowWrite } from "@/lib/write-rate-limit";
 
@@ -21,7 +21,7 @@ export async function DELETE(
   }
 
   try {
-    const db = getFirebaseAdminDb();
+    const db = getAppDb();
     const ref = db.collection("expenses").doc(id);
     const snapshot = await ref.get();
     const row = snapshot.data();
@@ -38,7 +38,7 @@ export async function DELETE(
       timestamp: new Date().toISOString(),
     });
     batch.set(db.collection("operations").doc("transactionsRevision_shared"), {
-      revision: FieldValue.increment(1),
+      revision: increment(1),
     }, { merge: true });
     await batch.commit();
     const archivePath = typeof row.bill_archive_path === "string" ? row.bill_archive_path : null;

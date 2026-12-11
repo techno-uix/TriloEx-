@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { normalizeRegistrationKey } from "@/lib/job-cards/visit-domain";
 import { normalizeVehicleRegistration, VEHICLE_REGISTRATION_PATTERN } from "@/lib/transaction-config";
 import { normalizeVehicleCardDocument } from "@/lib/job-cards/records";
@@ -48,7 +48,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
     return NextResponse.json({ error: "Enter a valid Indian mobile number." }, { status: 422 });
   }
 
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const vehicleRef = db.collection("vehicle_cards").doc(id);
   const oldSnapshot = await vehicleRef.get();
   if (!oldSnapshot.exists) return NextResponse.json({ error: "Vehicle card not found." }, { status: 404 });

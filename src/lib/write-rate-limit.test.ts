@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  getFirebaseAdminDb: vi.fn(),
+  getAppDb: vi.fn(),
 }));
 
-vi.mock("@/lib/firebase/admin", () => ({
-  getFirebaseAdminDb: mocks.getFirebaseAdminDb,
+vi.mock("@/lib/db/document-store", () => ({
+  getAppDb: mocks.getAppDb,
 }));
 
 import { runRateLimitedWrite } from "@/lib/write-rate-limit";
@@ -25,7 +25,7 @@ describe("runRateLimitedWrite", () => {
     const snapshot = { data: () => ({ windowStartedAt, count: 2 }) };
     transaction.get.mockResolvedValue(snapshot);
     runTransaction.mockImplementation((work) => work(transaction));
-    mocks.getFirebaseAdminDb.mockReturnValue({
+    mocks.getAppDb.mockReturnValue({
       collection: vi.fn(() => ({ doc: vi.fn(() => documentRef) })),
       runTransaction,
     });

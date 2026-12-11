@@ -24,7 +24,10 @@ vi.mock("@/lib/firebase/admin", () => ({
     updateUser: mocks.updateUser,
     revokeRefreshTokens: mocks.revokeRefreshTokens,
   }),
-  getFirebaseAdminDb: () => ({
+}));
+
+vi.mock("@/lib/db/document-store", () => ({
+  getAppDb: () => ({
     collection: () => ({ doc: () => ({ set: vi.fn() }) }),
   }),
 }));

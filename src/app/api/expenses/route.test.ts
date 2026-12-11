@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getCurrentUserProfile: vi.fn(),
-  getFirebaseAdminDb: vi.fn(),
+  getAppDb: vi.fn(),
   getFirebaseAdminStorageBucket: vi.fn(),
   runRateLimitedWrite: vi.fn(),
   getTransactionBalance: vi.fn(),
@@ -12,8 +12,13 @@ vi.mock("@/lib/auth", () => ({
   getCurrentUserProfile: mocks.getCurrentUserProfile,
 }));
 
+vi.mock("@/lib/db/document-store", () => ({
+  getAppDb: mocks.getAppDb,
+  DOCUMENT_ID_FIELD: "__name__",
+  increment: vi.fn((amount: number) => ({ amount })),
+}));
+
 vi.mock("@/lib/firebase/admin", () => ({
-  getFirebaseAdminDb: mocks.getFirebaseAdminDb,
   getFirebaseAdminStorageBucket: mocks.getFirebaseAdminStorageBucket,
 }));
 
@@ -57,7 +62,7 @@ describe("transaction write validation", () => {
       permissions: {},
     });
     mocks.runRateLimitedWrite.mockResolvedValue({ allowed: true, value: "transaction-1" });
-    mocks.getFirebaseAdminDb.mockImplementation(() => ({
+    mocks.getAppDb.mockImplementation(() => ({
       collection: vi.fn((name: string) => ({
         doc: vi.fn((id?: string) => ({ id: id ?? `${name}-1` })),
       })),
@@ -181,7 +186,7 @@ describe("transaction write validation", () => {
     query.orderBy.mockReturnValue(query);
     query.startAfter.mockReturnValue(query);
     query.limit.mockReturnValue(query);
-    mocks.getFirebaseAdminDb.mockReturnValue({ collection: vi.fn(() => query) });
+    mocks.getAppDb.mockReturnValue({ collection: vi.fn(() => query) });
 
     const response = await GET(new Request("http://localhost/api/transactions?includeDeleted=1"));
     const payload = await response.json();
@@ -217,27 +222,27 @@ describe("transaction write validation", () => {
     expect(await response.json()).toEqual({
       balance: { opening: 100, income: 50, expense: 25, closing: 125 },
     });
-    expect(mocks.getFirebaseAdminDb).not.toHaveBeenCalled();
+    expect(mocks.getAppDb).not.toHaveBeenCalled();
   });
 
-  it("returns a non-retrying service response for Firestore quota exhaustion", async () => {
+  it("returns a retryable service response when Neon is unavailable", async () => {
     const query = {
       select: vi.fn(),
       orderBy: vi.fn(),
       startAfter: vi.fn(),
       limit: vi.fn(),
-      get: vi.fn().mockRejectedValue({ code: 8, message: "Quota exceeded." }),
+      get: vi.fn().mockRejectedValue({ code: "08006", message: "Connection failure." }),
     };
     query.select.mockReturnValue(query);
     query.orderBy.mockReturnValue(query);
     query.startAfter.mockReturnValue(query);
     query.limit.mockReturnValue(query);
-    mocks.getFirebaseAdminDb.mockReturnValue({ collection: vi.fn(() => query) });
+    mocks.getAppDb.mockReturnValue({ collection: vi.fn(() => query) });
 
     const response = await GET(new Request("http://localhost/api/transactions"));
 
     expect(response.status).toBe(503);
-    expect(response.headers.get("X-Firestore-Quota")).toBe("exhausted");
+    expect(response.headers.get("X-Database-Unavailable")).toBe("true");
     expect(query.get).toHaveBeenCalledTimes(1);
   });
 

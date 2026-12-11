@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
-import { getFirebaseAdminAuth, getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getFirebaseAdminAuth } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { defaultPermissions, normalizePermissions } from "@/lib/permissions";
 import { sendPasswordResetEmail } from "@/lib/users/password-reset";
 import {
@@ -29,7 +30,7 @@ export async function GET() {
       pageToken = page.pageToken;
     } while (pageToken);
 
-    const db = getFirebaseAdminDb();
+    const db = getAppDb();
     const [profileSnapshot, activitySnapshot] = await Promise.all([
       db.collection("users").get(),
       db.collection("auditLogs").orderBy("timestamp", "desc").limit(30).get(),
@@ -90,7 +91,7 @@ export async function POST(request: Request) {
 
   const { full_name, email, role, send_invite, temporary_password } = parsed.data;
   const auth = getFirebaseAdminAuth();
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   let createdUid: string | undefined;
   const recentAdminActivity: Awaited<ReturnType<typeof writeAuditLog>>[] = [];
 
@@ -130,7 +131,7 @@ export async function POST(request: Request) {
     } catch (error) {
       console.error("Could not finish user profile, claims, or audit setup:", error);
       await db.collection("users").doc(createdUser.uid).delete().catch((rollbackError) => {
-        console.error("Could not roll back Firestore user profile:", rollbackError);
+        console.error("Could not roll back Neon user profile:", rollbackError);
       });
       await auth.deleteUser(createdUser.uid).catch((rollbackError) => {
         console.error("Could not roll back Firebase Auth user:", rollbackError);
@@ -186,7 +187,7 @@ export async function POST(request: Request) {
     console.error("Unable to create Firebase user:", error);
     if (createdUid) {
       await db.collection("users").doc(createdUid).delete().catch((rollbackError) => {
-        console.error("Could not roll back Firestore user profile:", rollbackError);
+        console.error("Could not roll back Neon user profile:", rollbackError);
       });
       await auth.deleteUser(createdUid).catch((rollbackError) => {
         console.error("Could not roll back Firebase Auth user:", rollbackError);

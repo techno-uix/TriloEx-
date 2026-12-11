@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { can } from "@/lib/permissions";
 
 function csvEscape(value: unknown) {
@@ -21,7 +21,7 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const snapshot = await getFirebaseAdminDb()
+  const snapshot = await getAppDb()
     .collection("expenses")
     .get();
 

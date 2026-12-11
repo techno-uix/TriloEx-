@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { requireRole } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { normalizeJobCardDocument } from "@/lib/job-cards/migration";
 import { normalizeJobVisitDocument, normalizeVehicleCardDocument, printableJobCard } from "@/lib/job-cards/records";
 import { JOB_STATUS_OPTIONS } from "@/lib/types";
@@ -21,7 +21,7 @@ export default async function JobCardDetailPage({
 }) {
   await requireRole(["MASTER", "USER"]);
   const { id } = await params;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const filters = await searchParams;
   const from = typeof filters?.from === "string" ? filters.from : "";
   const to = typeof filters?.to === "string" ? filters.to : "";

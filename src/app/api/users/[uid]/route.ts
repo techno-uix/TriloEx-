@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getFirebaseAdminAuth, getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getFirebaseAdminAuth } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import {
   guardedDisabledChange,
   guardedPermissionsChange,
@@ -57,7 +58,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         });
       } catch (error) {
         console.error("Could not update Firebase custom claims:", error);
-        await getFirebaseAdminDb().collection("users").doc(uid).set(
+        await getAppDb().collection("users").doc(uid).set(
           {
             id: uid,
             full_name: change.previousFullName,
@@ -117,7 +118,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         });
       } catch (error) {
         console.error("Could not update Firebase permission claims:", error);
-        await getFirebaseAdminDb().collection("users").doc(uid).set(
+        await getAppDb().collection("users").doc(uid).set(
           { permissions: change.previousPermissions },
           { merge: true },
         );

@@ -1,4 +1,6 @@
-import { getFirebaseAdminAuth, getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getFirebaseAdminAuth } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
+import type { DocumentSnapshot, DocumentTransaction } from "@/lib/db/document-store";
 import { canChangeUserRole, canDisableUser } from "@/lib/users/guards";
 import {
   defaultPermissions,
@@ -17,11 +19,11 @@ function isAuthUserNotFound(error: unknown): boolean {
 }
 
 async function getOtherActiveMasterCount(
-  transaction: FirebaseFirestore.Transaction,
+  transaction: DocumentTransaction,
   targetUid: string,
-  masterDocs: FirebaseFirestore.QueryDocumentSnapshot[],
+  masterDocs: DocumentSnapshot[],
 ) {
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const stateSnapshots = await Promise.all(
     masterDocs.map((document) =>
       transaction.get(db.collection("userAdminState").doc(document.id)),
@@ -51,7 +53,7 @@ export async function guardedRoleChange(input: {
   nextRole: UserRole;
   fallbackName: string;
 }) {
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const targetRef = db.collection("users").doc(input.targetUid);
   const roleQuery = db.collection("users").where("role", "==", "MASTER");
   const guardRef = db.collection("operations").doc("userAdminGuard");
@@ -130,7 +132,7 @@ export async function guardedPermissionsChange(input: {
   targetUid: string;
   permissions: UserPermissions;
 }) {
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const targetRef = db.collection("users").doc(input.targetUid);
   const guardRef = db.collection("operations").doc("userAdminGuard");
 
@@ -167,7 +169,7 @@ export async function guardedDisabledChange(input: {
   disabled: boolean;
   currentDisabled: boolean;
 }) {
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const targetRef = db.collection("users").doc(input.targetUid);
   const stateRef = db.collection("userAdminState").doc(input.targetUid);
   const roleQuery = db.collection("users").where("role", "==", "MASTER");
@@ -224,7 +226,7 @@ export async function guardedDisabledChange(input: {
 }
 
 export async function restoreDisabledState(uid: string, disabled: boolean) {
-  await getFirebaseAdminDb().collection("userAdminState").doc(uid).set({
+  await getAppDb().collection("userAdminState").doc(uid).set({
     disabled,
     updatedAt: new Date().toISOString(),
   });

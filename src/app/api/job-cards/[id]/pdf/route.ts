@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { normalizeJobCardDocument } from "@/lib/job-cards/migration";
 import { generateJobCardPdf, jobCardPdfFilename } from "@/lib/job-cards/pdf";
 import { normalizeJobVisitDocument, normalizeVehicleCardDocument, printableJobCard } from "@/lib/job-cards/records";
@@ -15,7 +15,7 @@ export async function GET(request: Request, { params }: RouteContext) {
   const profile = await getCurrentUserProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const vehicleSnapshot = await db.collection("vehicle_cards").doc(id).get();
   if (vehicleSnapshot.exists) {
     const vehicle = normalizeVehicleCardDocument(id, vehicleSnapshot.data() ?? {});

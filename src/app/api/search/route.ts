@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import {
   canSearchJobCard,
   canSearchTransaction,
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Search query is too long." }, { status: 422 });
   }
 
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const jobQuery = db.collection("job_cards").orderBy("date", "desc").limit(200).get();
   const [jobSnapshot, transactionSnapshot, userSnapshot] = await Promise.all([
     jobQuery,

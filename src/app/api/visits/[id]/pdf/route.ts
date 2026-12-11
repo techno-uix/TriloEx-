@@ -1,5 +1,5 @@
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { normalizeJobVisitDocument, normalizeVehicleCardDocument, printableJobCard } from "@/lib/job-cards/records";
 import { generateJobCardPdf, jobCardPdfFilename } from "@/lib/job-cards/pdf";
 import { NextResponse } from "next/server";
@@ -10,7 +10,7 @@ export async function GET(request: Request, { params }: RouteContext) {
   const profile = await getCurrentUserProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const snapshot = await db.collection("jobCardVisits").doc(id).get();
   if (!snapshot.exists || snapshot.data()?.deleted_at) {
     return NextResponse.json({ error: "Visit not found." }, { status: 404 });

@@ -86,8 +86,19 @@ function percentageChange(current: number, previous: number) {
   return ((current - previous) / Math.abs(previous)) * 100;
 }
 
-function sumFor(rows: Expense[], type: "INCOME" | "EXPENSE") {
-  return rows.reduce((sum, row) => sum + (row.type === type ? row.amount : 0), 0);
+function totalForRange(
+  rows: Array<{ row: Expense; key: string }>,
+  start: string,
+  end: string,
+) {
+  let revenue = 0;
+  let expenses = 0;
+  for (const { row, key } of rows) {
+    if (key < start || key > end) continue;
+    if (row.type === "INCOME") revenue += row.amount;
+    else if (row.type === "EXPENSE") expenses += row.amount;
+  }
+  return { revenue, expenses };
 }
 
 function rangeText(start: string, end: string) {
@@ -174,6 +185,10 @@ export function MasterDashboard({
     if (range === "custom") start = customStart;
     return { start, end };
   }, [range, today, customStart, customEnd]);
+  const expensesByDate = useMemo(
+    () => expenses.map((row) => ({ row, key: dateKey(row.date) })),
+    [expenses],
+  );
   const rangeDays = Math.max(
     1,
     Math.round(
@@ -184,61 +199,62 @@ export function MasterDashboard({
   );
   const previousEnd = addDays(selectedRange.start, -1);
   const previousStart = addDays(previousEnd, -(rangeDays - 1));
+  const currentEntries = useMemo(
+    () => expensesByDate.filter(({ key }) =>
+      key >= selectedRange.start && key <= selectedRange.end,
+    ),
+    [expensesByDate, selectedRange.start, selectedRange.end],
+  );
   const currentTransactions = useMemo(
-    () => expenses.filter((row) => {
-      const key = dateKey(row.date);
-      return key >= selectedRange.start && key <= selectedRange.end;
-    }),
-    [expenses, selectedRange.start, selectedRange.end],
+    () => currentEntries.map(({ row }) => row),
+    [currentEntries],
   );
-  const previousTransactions = useMemo(
-    () => expenses.filter((row) => {
-      const key = dateKey(row.date);
-      return key >= previousStart && key <= previousEnd;
-    }),
-    [expenses, previousStart, previousEnd],
+  const currentTotals = useMemo(
+    () => totalForRange(expensesByDate, selectedRange.start, selectedRange.end),
+    [expensesByDate, selectedRange.start, selectedRange.end],
   );
-  const revenue = sumFor(currentTransactions, "INCOME");
-  const outflows = sumFor(currentTransactions, "EXPENSE");
+  const previousTotals = useMemo(
+    () => totalForRange(expensesByDate, previousStart, previousEnd),
+    [expensesByDate, previousStart, previousEnd],
+  );
+  const revenue = currentTotals.revenue;
+  const outflows = currentTotals.expenses;
   const profit = revenue - outflows;
-  const previousRevenue = sumFor(previousTransactions, "INCOME");
-  const previousOutflows = sumFor(previousTransactions, "EXPENSE");
+  const previousRevenue = previousTotals.revenue;
+  const previousOutflows = previousTotals.expenses;
   const previousProfit = previousRevenue - previousOutflows;
   const margin = revenue > 0 ? (profit / revenue) * 100 : 0;
   const previousMargin = previousRevenue > 0 ? (previousProfit / previousRevenue) * 100 : 0;
-  const rangeFor = (start: string, end: string) => expenses.filter((row) => {
-    const key = dateKey(row.date);
-    return key >= start && key <= end;
-  });
-  const monthStart = `${today.slice(0, 7)}-01`;
-  const previousMonthEnd = addDays(monthStart, -1);
-  const previousMonthStart = `${previousMonthEnd.slice(0, 7)}-01`;
-  const previousMonthComparableEnd = addDays(
-    previousMonthStart,
-    Math.min(Number(today.slice(8, 10)), Number(previousMonthEnd.slice(8, 10))) - 1,
-  );
-  const summaryPeriods = [
-    { label: "Today", start: today, end: today, previousStart: addDays(today, -1), previousEnd: addDays(today, -1) },
-    { label: "This week", start: startOfWeek(today), end: today, previousStart: addDays(startOfWeek(today), -7), previousEnd: addDays(today, -7) },
-    { label: "This month", start: monthStart, end: today, previousStart: previousMonthStart, previousEnd: previousMonthComparableEnd },
-  ].map((period) => {
-    const currentRows = rangeFor(period.start, period.end);
-    const previousRows = rangeFor(period.previousStart, period.previousEnd);
-    const currentRevenue = sumFor(currentRows, "INCOME");
-    const currentExpense = sumFor(currentRows, "EXPENSE");
-    const previousNet = sumFor(previousRows, "INCOME") - sumFor(previousRows, "EXPENSE");
-    return {
-      ...period,
-      revenue: currentRevenue,
-      expenses: currentExpense,
-      profit: currentRevenue - currentExpense,
-      change: percentageChange(currentRevenue - currentExpense, previousNet),
-    };
-  });
+  const summaryPeriods = useMemo(() => {
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const previousMonthEnd = addDays(monthStart, -1);
+    const previousMonthStart = `${previousMonthEnd.slice(0, 7)}-01`;
+    const previousMonthComparableEnd = addDays(
+      previousMonthStart,
+      Math.min(Number(today.slice(8, 10)), Number(previousMonthEnd.slice(8, 10))) - 1,
+    );
+    return [
+      { label: "Today", start: today, end: today, previousStart: addDays(today, -1), previousEnd: addDays(today, -1) },
+      { label: "This week", start: startOfWeek(today), end: today, previousStart: addDays(startOfWeek(today), -7), previousEnd: addDays(today, -7) },
+      { label: "This month", start: monthStart, end: today, previousStart: previousMonthStart, previousEnd: previousMonthComparableEnd },
+    ].map((period) => {
+      const current = totalForRange(expensesByDate, period.start, period.end);
+      const previous = totalForRange(expensesByDate, period.previousStart, period.previousEnd);
+      const profit = current.revenue - current.expenses;
+      const previousNet = previous.revenue - previous.expenses;
+      return {
+        ...period,
+        revenue: current.revenue,
+        expenses: current.expenses,
+        profit,
+        change: percentageChange(profit, previousNet),
+      };
+    });
+  }, [today, expensesByDate]);
   const chartData = useMemo(() => {
     const buckets = new Map<string, ChartDatum>();
-    for (const transaction of currentTransactions) {
-      let key = dateKey(transaction.date);
+    for (const { row: transaction, key: date } of currentEntries) {
+      let key = date;
       if (chartView === "weekly") key = startOfWeek(key);
       if (chartView === "monthly") key = `${key.slice(0, 7)}-01`;
       const bucket = buckets.get(key) ?? {
@@ -256,7 +272,7 @@ export function MasterDashboard({
       buckets.set(key, bucket);
     }
     return Array.from(buckets.values()).sort((left, right) => left.key.localeCompare(right.key));
-  }, [currentTransactions, chartView]);
+  }, [currentEntries, chartView]);
   const expenseCategoryData = useMemo(() => {
     const totals = new Map<string, number>();
     for (const row of currentTransactions) {
@@ -278,8 +294,8 @@ export function MasterDashboard({
   }, [currentTransactions]);
   const monthlyProfitData = useMemo(() => {
     const totals = new Map<string, number>();
-    for (const row of currentTransactions) {
-      const month = dateKey(row.date).slice(0, 7);
+    for (const { row, key } of currentEntries) {
+      const month = key.slice(0, 7);
       totals.set(month, (totals.get(month) ?? 0) + (row.type === "INCOME" ? row.amount : -row.amount));
     }
     return Array.from(totals)
@@ -288,16 +304,25 @@ export function MasterDashboard({
         month: new Date(`${month}-15T12:00:00`).toLocaleDateString("en-IN", { month: "short", year: "2-digit" }),
         profit: value,
       }));
-  }, [currentTransactions]);
-  const recentJobs = [...jobCards]
-    .sort((left, right) => right.date.localeCompare(left.date))
-    .slice(0, 4);
-  const activeJobs = jobCards.filter(
-    (job) => !["DELIVERED", "CANCELLED", "COMPLETED"].includes(job.status.toUpperCase()),
-  ).length;
-  const recentTransactions = [...expenses]
-    .sort((left, right) => right.date.localeCompare(left.date))
-    .slice(0, 5);
+  }, [currentEntries]);
+  const recentJobs = useMemo(
+    () => [...jobCards]
+      .sort((left, right) => right.date.localeCompare(left.date))
+      .slice(0, 4),
+    [jobCards],
+  );
+  const activeJobs = useMemo(
+    () => jobCards.filter(
+      (job) => !["DELIVERED", "CANCELLED", "COMPLETED"].includes(job.status.toUpperCase()),
+    ).length,
+    [jobCards],
+  );
+  const recentTransactions = useMemo(
+    () => [...expenses]
+      .sort((left, right) => right.date.localeCompare(left.date))
+      .slice(0, 5),
+    [expenses],
+  );
   const periodLabel = "previous period";
   const greeting = new Date().getHours() < 12
     ? "Good morning"

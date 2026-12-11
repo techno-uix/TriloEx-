@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 
 export async function requireAuthenticatedUserApi() {
   const profile = await getCurrentUserProfile();
@@ -34,13 +34,13 @@ export async function writeAuditLog(
     timestamp: new Date().toISOString(),
     ip,
   };
-  const ref = getFirebaseAdminDb().collection("auditLogs").doc();
+  const ref = getAppDb().collection("auditLogs").doc();
   await ref.set(entry);
   return { id: ref.id, ...entry };
 }
 
 export async function acquirePasswordResetCooldown(targetUid: string) {
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const cooldownRef = db
     .collection("passwordResetCooldowns")
     .doc(targetUid);

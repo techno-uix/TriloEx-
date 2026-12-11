@@ -1,10 +1,10 @@
 import { unstable_cache } from "next/cache";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { calculateOpeningAndClosingBalance } from "@/lib/transactions/period";
 
 const getCachedTransactionRows = unstable_cache(
   async () => {
-    const snapshot = await getFirebaseAdminDb()
+    const snapshot = await getAppDb()
       .collection("expenses")
       .select("type", "amount", "expense_date", "deletedAt", "deleted_at")
       .limit(5000)

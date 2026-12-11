@@ -26,7 +26,7 @@ export function getFirebaseAdminAuth() {
   return getAuth(getFirebaseAdminApp());
 }
 
-export function getFirebaseAdminDb() {
+export function getLegacyFirestoreDb() {
   return getFirestore(getFirebaseAdminApp());
 }
 

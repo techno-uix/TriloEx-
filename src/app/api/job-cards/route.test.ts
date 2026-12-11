@@ -4,15 +4,15 @@ import { calculateJobCardTotal } from "@/lib/job-cards/job-order";
 
 const mocks = vi.hoisted(() => ({
   getCurrentUserProfile: vi.fn(),
-  getFirebaseAdminDb: vi.fn(),
+  getAppDb: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
   getCurrentUserProfile: mocks.getCurrentUserProfile,
 }));
 
-vi.mock("@/lib/firebase/admin", () => ({
-  getFirebaseAdminDb: mocks.getFirebaseAdminDb,
+vi.mock("@/lib/db/document-store", () => ({
+  getAppDb: mocks.getAppDb,
 }));
 
 import { GET as getJobCards, POST as createJobCard } from "@/app/api/job-cards/route";
@@ -242,7 +242,7 @@ describe("job card API", () => {
     vi.clearAllMocks();
     mocks.getCurrentUserProfile.mockResolvedValue({ id: "staff-1", role: "USER" });
     db = createFakeDb();
-    mocks.getFirebaseAdminDb.mockReturnValue(db);
+    mocks.getAppDb.mockReturnValue(db);
   });
 
   it("creates and reads a complete card with the next immutable order number", async () => {
@@ -280,7 +280,7 @@ describe("job card API", () => {
         vehicle_number: "KL-01-AB-9999",
       },
     });
-    mocks.getFirebaseAdminDb.mockReturnValue(db);
+    mocks.getAppDb.mockReturnValue(db);
     expect((await db.collection("job_cards").get()).docs[0].data()?.job_number).toBe("JC-2025-00210");
 
     const response = await createJobCard(jsonRequest(baseJobCard));
@@ -296,7 +296,7 @@ describe("job card API", () => {
       old: { ...baseJobCard, job_number: "JC-2025-00210", status: "PENDING" },
     });
     db.operations.set("jobCardNumberSequence", { lastNumber: 210 });
-    mocks.getFirebaseAdminDb.mockReturnValue(db);
+    mocks.getAppDb.mockReturnValue(db);
     const responses = await Promise.all(Array.from({ length: 5 }, (_, index) => createJobCard(jsonRequest({
       ...baseJobCard,
       vehicle_number: `KL01AB${1001 + index}`,
@@ -513,7 +513,7 @@ describe("job card API", () => {
         complaint_description: "Inspect steering",
       },
     });
-    mocks.getFirebaseAdminDb.mockReturnValue(db);
+    mocks.getAppDb.mockReturnValue(db);
     const response = await getJobCards(new Request("http://localhost/api/job-cards"));
     expect((await response.json()).data[0]).toMatchObject({
       job_number: "JC-2024-00174",
@@ -536,7 +536,7 @@ describe("job card API", () => {
         complaint_description: "Inspect steering",
       },
     });
-    mocks.getFirebaseAdminDb.mockReturnValue(db);
+    mocks.getAppDb.mockReturnValue(db);
     const response = await getJobCardPdf(new Request("http://localhost/api/job-cards/legacy/pdf"), routeParams("legacy"));
     const bytes = new Uint8Array(await response.arrayBuffer());
     expect(response.status).toBe(200);
@@ -565,7 +565,7 @@ describe("job card API", () => {
         status: "DELIVERED",
       },
     });
-    mocks.getFirebaseAdminDb.mockReturnValue(db);
+    mocks.getAppDb.mockReturnValue(db);
     const newCard = {
       ...baseJobCard,
       status: "Open",

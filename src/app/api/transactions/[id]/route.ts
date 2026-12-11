@@ -1,9 +1,8 @@
 import { deleteTransaction } from "@/lib/transactions/delete";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { FieldValue } from "firebase-admin/firestore";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb, increment } from "@/lib/db/document-store";
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_GROUPS, EXPENSE_TYPES, INCOME_TYPES, hasValidMoneyPrecision, isValidCustomerName, isValidTransactionDate, normalizeVehicleRegistration, stripHtml } from "@/lib/transaction-config";
 import { normalizeVehicleNumber } from "@/lib/vehicle-number";
 import { allowWrite } from "@/lib/write-rate-limit";
@@ -20,7 +19,7 @@ export async function GET(
     return NextResponse.json({ error: "Invalid transaction." }, { status: 422 });
   }
 
-  const snapshot = await getFirebaseAdminDb().collection("expenses").doc(id).get();
+  const snapshot = await getAppDb().collection("expenses").doc(id).get();
   if (!snapshot.exists) return NextResponse.json({ error: "Transaction not found." }, { status: 404 });
   const row = snapshot.data();
   if (!row || row.deletedAt || row.deleted_at) {
@@ -103,7 +102,7 @@ export async function PUT(
       return NextResponse.json({ error: "Invalid transaction details.", fields: parsed.error.flatten().fieldErrors }, { status: 422 });
     }
     const row = parsed.data;
-    const db = getFirebaseAdminDb();
+    const db = getAppDb();
     const ref = db.collection("expenses").doc(id);
     const existing = await ref.get();
     const current = existing.data();
@@ -189,7 +188,7 @@ export async function PUT(
       categoryChanged: current?.category !== row.category,
     });
     batch.set(db.collection("operations").doc("transactionsRevision_shared"), {
-      revision: FieldValue.increment(1),
+      revision: increment(1),
     }, { merge: true });
     await batch.commit();
     return NextResponse.json({ ok: true });

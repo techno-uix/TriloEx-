@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getCurrentUserProfile: vi.fn(),
-  getFirebaseAdminDb: vi.fn(),
+  getAppDb: vi.fn(),
   getFirebaseAdminStorageBucket: vi.fn(),
   allowWrite: vi.fn(),
   batchUpdate: vi.fn(),
@@ -15,8 +15,12 @@ vi.mock("@/lib/auth", () => ({
   getCurrentUserProfile: mocks.getCurrentUserProfile,
 }));
 
+vi.mock("@/lib/db/document-store", () => ({
+  getAppDb: mocks.getAppDb,
+  increment: vi.fn((amount: number) => ({ amount })),
+}));
+
 vi.mock("@/lib/firebase/admin", () => ({
-  getFirebaseAdminDb: mocks.getFirebaseAdminDb,
   getFirebaseAdminStorageBucket: mocks.getFirebaseAdminStorageBucket,
 }));
 
@@ -57,7 +61,7 @@ describe("safe transaction deletion", () => {
         commit: mocks.batchCommit.mockResolvedValue(undefined),
       })),
     };
-    mocks.getFirebaseAdminDb.mockReturnValue(db);
+    mocks.getAppDb.mockReturnValue(db);
   });
 
   it("allows any authenticated user to delete an old transaction owned by another user", async () => {

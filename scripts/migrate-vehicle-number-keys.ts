@@ -1,8 +1,8 @@
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getLegacyFirestoreDb } from "@/lib/firebase/admin";
 import { formatVehicleNumber, normalizeVehicleNumber } from "@/lib/vehicle-number";
 
 async function migrateCollection(collectionName: string) {
-  const db = getFirebaseAdminDb();
+  const db = getLegacyFirestoreDb();
   const snapshot = await db.collection(collectionName).get();
   let batch = db.batch();
   let pending = 0;

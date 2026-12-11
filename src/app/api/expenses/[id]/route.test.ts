@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getCurrentUserProfile: vi.fn(),
-  getFirebaseAdminDb: vi.fn(),
+  getAppDb: vi.fn(),
   allowWrite: vi.fn(),
   batchUpdate: vi.fn(),
   batchSet: vi.fn(),
@@ -13,8 +13,9 @@ vi.mock("@/lib/auth", () => ({
   getCurrentUserProfile: mocks.getCurrentUserProfile,
 }));
 
-vi.mock("@/lib/firebase/admin", () => ({
-  getFirebaseAdminDb: mocks.getFirebaseAdminDb,
+vi.mock("@/lib/db/document-store", () => ({
+  getAppDb: mocks.getAppDb,
+  increment: vi.fn((amount: number) => ({ amount })),
 }));
 
 vi.mock("@/lib/write-rate-limit", () => ({
@@ -51,7 +52,7 @@ describe("expense delete route access", () => {
       }),
     };
     const doc = vi.fn(() => transactionRef);
-    mocks.getFirebaseAdminDb.mockReturnValue({
+    mocks.getAppDb.mockReturnValue({
       collection: vi.fn(() => ({ doc })),
       batch: vi.fn(() => ({
         update: mocks.batchUpdate,

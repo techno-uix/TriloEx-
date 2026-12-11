@@ -1,12 +1,12 @@
 import { ExpensesPanel } from "@/components/expenses/expenses-panel";
 import { requireUser } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
-import { isFirestoreQuotaError } from "@/lib/firebase/errors";
+import { getAppDb } from "@/lib/db/document-store";
+import { isNeonUnavailableError } from "@/lib/db/errors";
 import { normalizeVehicleRegistration } from "@/lib/transaction-config";
 
 export default async function HomePage() {
   const user = await requireUser();
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
 
   const allTransactionsQuery = db
     .collection("expenses")
@@ -31,10 +31,10 @@ export default async function HomePage() {
     .get()
     .then((snapshot) => ({ snapshot, initialLoadError: "" }))
     .catch((error: unknown) => {
-      if (!isFirestoreQuotaError(error)) throw error;
+      if (!isNeonUnavailableError(error)) throw error;
       return {
         snapshot: undefined,
-        initialLoadError: "The database quota is temporarily exhausted. Please try again later.",
+        initialLoadError: "The database is temporarily unavailable. Please try again later.",
       };
     });
   const initialData = (snapshot?.docs ?? [])

@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
+import type { DocumentWriteBatch } from "@/lib/db/document-store";
 import { calculateJobCardTotal, normalizeJobStatus } from "@/lib/job-cards/job-order";
 import { normalizeJobVisitDocument } from "@/lib/job-cards/records";
 import { isActiveVisitStatus, normalizeRegistrationKey } from "@/lib/job-cards/visit-domain";
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
   }
 
   const { source_id: sourceId, target_id: targetId } = parsed.data;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const vehicles = db.collection("vehicle_cards");
   const sourceRef = vehicles.doc(sourceId);
   const targetRef = vehicles.doc(targetId);
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
       ...targetVisits.docs.filter((document) => !document.data().deleted_at),
       ...movedVisits,
     ];
-    const writes: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
+    const writes: Array<(batch: DocumentWriteBatch) => void> = [];
     for (const document of movedVisits) {
       const data = document.data();
       writes.push((batch) => batch.update(document.ref, { job_card_id: targetId }));

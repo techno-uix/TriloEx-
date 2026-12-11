@@ -1,6 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { requireRole } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { BusinessAnalytics } from "@/components/dashboard/business-analytics";
 import { resolveTransactionTime } from "@/lib/transactions/time";
 
@@ -23,7 +23,7 @@ function transactionDate(value: unknown) {
 
 const getAnalyticsData = unstable_cache(
   async () => {
-    const transactionsQuery = getFirebaseAdminDb()
+    const transactionsQuery = getAppDb()
       .collection("expenses")
       .select(
         "type",

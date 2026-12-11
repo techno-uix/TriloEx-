@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { FieldPath, FieldValue, type QuerySnapshot } from "firebase-admin/firestore";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb, getFirebaseAdminStorageBucket } from "@/lib/firebase/admin";
-import { isFirestoreQuotaError } from "@/lib/firebase/errors";
+import { getFirebaseAdminStorageBucket } from "@/lib/firebase/admin";
+import { DOCUMENT_ID_FIELD, getAppDb, increment, type QuerySnapshot } from "@/lib/db/document-store";
+import { isNeonUnavailableError } from "@/lib/db/errors";
 import { can } from "@/lib/permissions";
 import {
   EXPENSE_CATEGORY_GROUPS,
@@ -97,16 +97,16 @@ function fieldErrors(error: z.ZodError) {
 }
 
 function transactionReadFailure(error: unknown, userId: string) {
-  const quotaExceeded = isFirestoreQuotaError(error);
-  console.error("Unable to load transaction data.", { userId, quotaExceeded });
+  const databaseUnavailable = isNeonUnavailableError(error);
+  console.error("Unable to load transaction data.", { userId, databaseUnavailable });
   return NextResponse.json(
     {
-      error: quotaExceeded
-        ? "The database quota is temporarily exhausted. Please try again later."
+      error: databaseUnavailable
+        ? "The database is temporarily unavailable. Please try again later."
         : "Transactions are temporarily unavailable.",
     },
-    quotaExceeded
-      ? { status: 503, headers: { "Retry-After": "60", "X-Firestore-Quota": "exhausted" } }
+    databaseUnavailable
+      ? { status: 503, headers: { "Retry-After": "30", "X-Database-Unavailable": "true" } }
       : { status: 500 },
   );
 }
@@ -164,7 +164,7 @@ function isUploadedFile(value: unknown): value is File {
 
 async function verifyReference(reference: string) {
   if (!reference) return null;
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const canonicalReference = reference.toUpperCase();
   if (/^JC-/i.test(canonicalReference)) {
     const snapshot = await db
@@ -234,7 +234,7 @@ export async function GET(request: Request) {
     }
   }
 
-  const expenses = getFirebaseAdminDb().collection("expenses");
+  const expenses = getAppDb().collection("expenses");
   const allTransactionsQuery = expenses
     .select(
       "created_by",
@@ -257,7 +257,7 @@ export async function GET(request: Request) {
     );
   const orderedQuery = allTransactionsQuery
     .orderBy("expense_date", "desc")
-    .orderBy(FieldPath.documentId(), "desc");
+    .orderBy(DOCUMENT_ID_FIELD, "desc");
   const pagedQuery = cursorDate && cursorId
     ? orderedQuery.startAfter(cursorDate, cursorId)
     : orderedQuery;
@@ -392,7 +392,7 @@ export async function POST(request: Request) {
       if (referenceError) {
         return NextResponse.json({ error: referenceError, fields: { reference: referenceError } }, { status: 400 });
       }
-      const db = getFirebaseAdminDb();
+      const db = getAppDb();
       const ref = db.collection("expenses").doc();
       const revisionRef = db.collection("operations").doc("transactionsRevision_shared");
       const createdAt = new Date().toISOString();
@@ -413,7 +413,7 @@ export async function POST(request: Request) {
           created_by: profile.id,
           created_at: createdAt,
         });
-        transaction.set(revisionRef, { revision: FieldValue.increment(1) }, { merge: true });
+        transaction.set(revisionRef, { revision: increment(1) }, { merge: true });
         return ref.id;
       });
       if (!saved.allowed) {
@@ -467,7 +467,7 @@ export async function POST(request: Request) {
         });
     }
 
-    const db = getFirebaseAdminDb();
+    const db = getAppDb();
     const ref = db.collection("expenses").doc();
     const revisionRef = db.collection("operations").doc("transactionsRevision_shared");
     const createdAt = new Date().toISOString();
@@ -490,7 +490,7 @@ export async function POST(request: Request) {
         created_by: profile.id,
         created_at: createdAt,
       });
-      transaction.set(revisionRef, { revision: FieldValue.increment(1) }, { merge: true });
+      transaction.set(revisionRef, { revision: increment(1) }, { merge: true });
       return ref.id;
     });
     if (!saved.allowed) {

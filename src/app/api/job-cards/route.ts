@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { jobCardNumber, nextJobCardSequence } from "@/lib/job-cards/job-order";
 import { normalizeJobCardDocument } from "@/lib/job-cards/migration";
 import { buildJobVisitRecord, buildVehicleCardRecord } from "@/lib/job-cards/persistence";
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query = (searchParams.get("search") ?? "").trim().toLocaleLowerCase("en-IN");
   const status = searchParams.get("status") ?? "";
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const current = await db.collection("vehicle_cards").orderBy("updated_at", "desc").limit(100).get();
   if (!current.empty) {
     let data = current.docs
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "A new vehicle visit must start as Draft or Open." }, { status: 422 });
   }
 
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const vehicleRef = db.collection("vehicle_cards").doc();
   const vehicleNumber = payload.vehicle_number || `TEMP-${vehicleRef.id}`;
   const normalizedPayload = { ...payload, vehicle_number: vehicleNumber };

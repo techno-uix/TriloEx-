@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserProfile } from "@/lib/auth";
-import { getFirebaseAdminDb } from "@/lib/firebase/admin";
+import { getAppDb } from "@/lib/db/document-store";
 import { normalizeJobCardDocument } from "@/lib/job-cards/migration";
 import { normalizeJobVisitDocument, normalizeVehicleCardDocument, printableJobCard } from "@/lib/job-cards/records";
 import { normalizeRegistrationKey } from "@/lib/job-cards/visit-domain";
@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   const registration = normalizeVehicleRegistration(raw);
   if (!registration) return NextResponse.json({ error: "Enter a vehicle registration." }, { status: 422 });
 
-  const db = getFirebaseAdminDb();
+  const db = getAppDb();
   const registry = await db.collection("vehicleCardRegistryV2")
     .doc(normalizeRegistrationKey(registration))
     .get();
